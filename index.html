@@ -1,0 +1,1985 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>英语阅读助手</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+  font-family: -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  background: #f5f2ed;
+  color: #2c2c2c;
+  padding: 30px 40px 60px;
+  min-height: 100vh;
+  line-height: 1.8;
+}
+
+/* ---- Header ---- */
+.header {
+  font-size: 22px;
+  font-weight: 600;
+  color: #6b5b4e;
+  margin-bottom: 16px;
+  letter-spacing: 1px;
+}
+
+/* ---- Input area ---- */
+.input-area {
+  background: #fff;
+  border-radius: 10px;
+  padding: 20px 24px;
+  box-shadow: 0 1px 4px rgba(0,0,0,0.06);
+  margin-bottom: 24px;
+}
+
+.input-area textarea {
+  width: 100%;
+  height: 160px;
+  padding: 14px 16px;
+  font-size: 16px;
+  font-family: inherit;
+  border: 1px solid #d9d0c5;
+  border-radius: 8px;
+  resize: vertical;
+  outline: none;
+  background: #fafaf8;
+  transition: border-color .2s;
+  line-height: 1.6;
+}
+
+.input-area textarea:focus {
+  border-color: #a09080;
+}
+
+.btn-row {
+  display: flex;
+  gap: 12px;
+  margin-top: 14px;
+}
+
+.btn {
+  padding: 9px 28px;
+  font-size: 15px;
+  font-family: inherit;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background .2s, opacity .2s;
+  font-weight: 500;
+}
+
+.btn-load {
+  background: #8b7a6a;
+  color: #fff;
+}
+.btn-load:hover { background: #7a6a5a; }
+
+.btn-clear {
+  background: #d9d0c5;
+  color: #4a3f35;
+}
+.btn-clear:hover { background: #c9bfb3; }
+
+/* ---- Article display ---- */
+.article-container {
+  background: #fffdf9;
+  border-radius: 10px;
+  padding: 32px 36px;
+  box-shadow: 0 1px 4px rgba(0,0,0,0.06);
+  min-height: 100px;
+}
+
+.article-text {
+  font-size: 17px;
+  line-height: 2;
+  color: #2c2c2c;
+  user-select: text;
+}
+
+.article-text p {
+  margin-bottom: 1.2em;
+  text-indent: 0;
+}
+
+.article-text .word {
+  cursor: default;
+  transition: background .15s;
+  border-radius: 3px;
+  padding: 0 2px;
+  margin: 0 -2px;
+}
+
+.article-text .word:hover {
+  background: #e8e4dd;
+}
+
+/* ---- Float popup ---- */
+.float-popup {
+  position: fixed;
+  z-index: 9999;
+  background: #fff;
+  border: 1px solid #d0c8bc;
+  border-radius: 8px;
+  padding: 12px 18px;
+  box-shadow: 0 4px 16px rgba(0,0,0,0.10);
+  max-width: 320px;
+  font-size: 16px;
+  line-height: 1.5;
+  pointer-events: auto;
+  display: none;
+}
+
+.float-popup .popup-word {
+  font-weight: 600;
+  color: #8b7a6a;
+  margin-bottom: 4px;
+  font-size: 15px;
+  border-bottom: 1px solid #eee;
+  padding-bottom: 4px;
+}
+
+.float-popup .popup-meaning {
+  font-size: 20px;
+  color: #2c2c2c;
+}
+
+.float-popup .popup-fuzzy {
+  font-size: 13px;
+  color: #999;
+  margin-top: 4px;
+  font-style: italic;
+}
+
+/* ---- Empty state ---- */
+.empty-state {
+  text-align: center;
+  color: #b5a99b;
+  padding: 60px 0;
+  font-size: 16px;
+}
+
+/* ---- Responsive ---- */
+@media (max-width: 700px) {
+  body { padding: 16px; }
+  .article-container { padding: 20px; }
+  .article-text { font-size: 16px; }
+}
+</style>
+</head>
+<body>
+
+<div class="header">英语阅读助手</div>
+
+<div class="input-area">
+  <textarea id="articleInput" placeholder="在此粘贴英语文章…"></textarea>
+  <div class="btn-row">
+    <button class="btn btn-load" id="loadBtn">加载文章</button>
+    <button class="btn btn-clear" id="clearBtn">清除文章</button>
+  </div>
+</div>
+
+<div class="article-container" id="articleContainer">
+  <div class="empty-state">粘贴文章后点击"加载文章"</div>
+</div>
+
+<div class="float-popup" id="floatPopup">
+  <div class="popup-word" id="popupWord"></div>
+  <div class="popup-meaning" id="popupMeaning"></div>
+  <div class="popup-fuzzy" id="popupFuzzy"></div>
+</div>
+
+<script>
+(function() {
+  'use strict';
+
+  // ---- State ----
+  const translationCache = {};       // { lowerWord: chineseMeaning }
+  const wordElementsMap = new Map();  // lowerWord -> [DOM elements...]
+
+  // ---- DOM refs ----
+  const inputEl    = document.getElementById('articleInput');
+  const loadBtn    = document.getElementById('loadBtn');
+  const clearBtn   = document.getElementById('clearBtn');
+  const container  = document.getElementById('articleContainer');
+  const popup      = document.getElementById('floatPopup');
+  const popupWord  = document.getElementById('popupWord');
+  const popupMean  = document.getElementById('popupMeaning');
+  const popupFuzzy = document.getElementById('popupFuzzy');
+
+  // ---- Built-in word dictionary (CET-4 / CET-6 / high-school level) ----
+  const DICT = {
+    // 高频基础词
+    'a': '一个', 'an': '一个', 'the': '这', 'this': '这个', 'that': '那个', 'these': '这些', 'those': '那些',
+    'i': '我', 'you': '你', 'he': '他', 'she': '她', 'it': '它', 'we': '我们', 'they': '他们',
+    'my': '我的', 'your': '你的', 'his': '他的', 'her': '她的', 'its': '它的', 'our': '我们的', 'their': '他们的',
+    'me': '我', 'him': '他', 'us': '我们', 'them': '他们',
+    'is': '是', 'am': '是', 'are': '是', 'was': '是', 'were': '是', 'be': '是', 'been': '是', 'being': '是',
+    'have': '有', 'has': '有', 'had': '有', 'having': '有',
+    'do': '做', 'does': '做', 'did': '做', 'done': '做', 'doing': '做',
+    'will': '将要', 'would': '将要', 'can': '能', 'could': '能', 'may': '可能', 'might': '可能',
+    'shall': '将要', 'should': '应该', 'must': '必须', 'need': '需要',
+    'say': '说', 'says': '说', 'said': '说',
+    'go': '去', 'goes': '去', 'went': '去', 'gone': '去',
+    'come': '来', 'comes': '来', 'came': '来',
+    'see': '看见', 'sees': '看见', 'saw': '看见', 'seen': '看见',
+    'get': '得到', 'gets': '得到', 'got': '得到', 'gotten': '得到',
+    'make': '制作', 'makes': '制作', 'made': '制作',
+    'know': '知道', 'knows': '知道', 'knew': '知道', 'known': '知道',
+    'take': '拿', 'takes': '拿', 'took': '拿', 'taken': '拿',
+    'think': '想', 'thinks': '想', 'thought': '想',
+    'give': '给', 'gives': '给', 'gave': '给', 'given': '给',
+    'find': '找到', 'finds': '找到', 'found': '找到',
+    'tell': '告诉', 'tells': '告诉', 'told': '告诉',
+    'use': '使用', 'uses': '使用', 'used': '使用',
+    'want': '想要', 'wants': '想要', 'wanted': '想要',
+    'put': '放', 'puts': '放',
+    'like': '喜欢', 'likes': '喜欢', 'liked': '喜欢',
+    'work': '工作', 'works': '工作', 'worked': '工作',
+    'look': '看', 'looks': '看', 'looked': '看',
+    'ask': '问', 'asks': '问', 'asked': '问',
+    'try': '尝试', 'tries': '尝试', 'tried': '尝试',
+    'leave': '离开', 'leaves': '离开', 'left': '离开',
+    'call': '打电话', 'calls': '打电话', 'called': '打电话',
+    'keep': '保持', 'keeps': '保持', 'kept': '保持',
+    'let': '让', 'lets': '让',
+    'help': '帮助', 'helps': '帮助', 'helped': '帮助',
+    'show': '展示', 'shows': '展示', 'showed': '展示', 'shown': '展示',
+    'hear': '听到', 'hears': '听到', 'heard': '听到',
+    'play': '玩', 'plays': '玩', 'played': '玩',
+    'run': '跑', 'runs': '跑', 'ran': '跑',
+    'move': '移动', 'moves': '移动', 'moved': '移动',
+    'live': '生活', 'lives': '生活', 'lived': '生活',
+    'bring': '带来', 'brings': '带来', 'brought': '带来',
+    'start': '开始', 'starts': '开始', 'started': '开始',
+    'turn': '转向', 'turns': '转向', 'turned': '转向',
+    'write': '写', 'writes': '写', 'wrote': '写', 'written': '写',
+    'read': '阅读', 'reads': '阅读',
+    'speak': '说', 'speaks': '说', 'spoke': '说', 'spoken': '说',
+    'eat': '吃', 'eats': '吃', 'ate': '吃', 'eaten': '吃',
+    'drink': '喝', 'drinks': '喝', 'drank': '喝', 'drunk': '喝',
+    'buy': '买', 'buys': '买', 'bought': '买',
+    'sell': '卖', 'sells': '卖', 'sold': '卖',
+    'walk': '走', 'walks': '走', 'walked': '走',
+    'wait': '等待', 'waits': '等待', 'waited': '等待',
+    'sit': '坐', 'sits': '坐', 'sat': '坐',
+    'stand': '站', 'stands': '站', 'stood': '站',
+    'set': '设置', 'sets': '设置',
+    'learn': '学习', 'learns': '学习', 'learned': '学习', 'learnt': '学习',
+    'teach': '教', 'teaches': '教', 'taught': '教',
+    'study': '学习', 'studies': '学习', 'studied': '学习',
+    'believe': '相信', 'believes': '相信', 'believed': '相信',
+    'follow': '跟随', 'follows': '跟随', 'followed': '跟随',
+    'happen': '发生', 'happens': '发生', 'happened': '发生',
+    'change': '改变', 'changes': '改变', 'changed': '改变',
+    'mean': '意味着', 'means': '意味着', 'meant': '意味着',
+    'feel': '感觉', 'feels': '感觉', 'felt': '感觉',
+    'hold': '持有', 'holds': '持有', 'held': '持有',
+    'open': '打开', 'opens': '打开', 'opened': '打开',
+    'close': '关闭', 'closes': '关闭', 'closed': '关闭',
+    'seem': '似乎', 'seems': '似乎', 'seemed': '似乎',
+    'carry': '搬运', 'carries': '搬运', 'carried': '搬运',
+    'allow': '允许', 'allows': '允许', 'allowed': '允许',
+    'agree': '同意', 'agrees': '同意', 'agreed': '同意',
+    'expect': '期待', 'expects': '期待', 'expected': '期待',
+    'continue': '继续', 'continues': '继续', 'continued': '继续',
+    'remain': '保持', 'remains': '保持', 'remained': '保持',
+    'remember': '记住', 'remembers': '记住', 'remembered': '记住',
+    'consider': '考虑', 'considers': '考虑', 'considered': '考虑',
+    'appear': '出现', 'appears': '出现', 'appeared': '出现',
+    'include': '包括', 'includes': '包括', 'included': '包括',
+    'provide': '提供', 'provides': '提供', 'provided': '提供',
+    'require': '需要', 'requires': '需要', 'required': '需要',
+    'produce': '生产', 'produces': '生产', 'produced': '生产',
+    'develop': '发展', 'develops': '发展', 'developed': '发展',
+    'support': '支持', 'supports': '支持', 'supported': '支持',
+    'increase': '增加', 'increases': '增加', 'increased': '增加',
+    'reduce': '减少', 'reduces': '减少', 'reduced': '减少',
+    'create': '创造', 'creates': '创造', 'created': '创造',
+    'describe': '描述', 'describes': '描述', 'described': '描述',
+    'explain': '解释', 'explains': '解释', 'explained': '解释',
+    'suggest': '建议', 'suggests': '建议', 'suggested': '建议',
+    'decide': '决定', 'decides': '决定', 'decided': '决定',
+    'prefer': '更喜欢', 'prefers': '更喜欢', 'preferred': '更喜欢',
+    'offer': '提供', 'offers': '提供', 'offered': '提供',
+    'refuse': '拒绝', 'refuses': '拒绝', 'refused': '拒绝',
+    'accept': '接受', 'accepts': '接受', 'accepted': '接受',
+    'achieve': '实现', 'achieves': '实现', 'achieved': '实现',
+    'avoid': '避免', 'avoids': '避免', 'avoided': '避免',
+    'notice': '注意', 'notices': '注意', 'noticed': '注意',
+    'imagine': '想象', 'imagines': '想象', 'imagined': '想象',
+    'receive': '收到', 'receives': '收到', 'received': '收到',
+    'improve': '提高', 'improves': '提高', 'improved': '提高',
+    'enjoy': '享受', 'enjoys': '享受', 'enjoyed': '享受',
+    'finish': '完成', 'finishes': '完成', 'finished': '完成',
+    'complete': '完成', 'completes': '完成', 'completed': '完成',
+    'prepare': '准备', 'prepares': '准备', 'prepared': '准备',
+    'protect': '保护', 'protects': '保护', 'protected': '保护',
+    'prevent': '防止', 'prevents': '防止', 'prevented': '防止',
+    'discuss': '讨论', 'discusses': '讨论', 'discussed': '讨论',
+    'introduce': '介绍', 'introduces': '介绍', 'introduced': '介绍',
+    'mention': '提到', 'mentions': '提到', 'mentioned': '提到',
+    'recommend': '推荐', 'recommends': '推荐', 'recommended': '推荐',
+    'express': '表达', 'expresses': '表达', 'expressed': '表达',
+    'communicate': '交流', 'communicates': '交流', 'communicated': '交流',
+    'manage': '管理', 'manages': '管理', 'managed': '管理',
+    'control': '控制', 'controls': '控制', 'controlled': '控制',
+    'operate': '操作', 'operates': '操作', 'operated': '操作',
+    'perform': '执行', 'performs': '执行', 'performed': '执行',
+    'represent': '代表', 'represents': '代表', 'represented': '代表',
+    'announce': '宣布', 'announces': '宣布', 'announced': '宣布',
+    'admit': '承认', 'admits': '承认', 'admitted': '承认',
+    'respond': '回应', 'responds': '回应', 'responded': '回应',
+    'exist': '存在', 'exists': '存在', 'existed': '存在',
+    'conclude': '总结', 'concludes': '总结', 'concluded': '总结',
+    'afford': '负担', 'affords': '负担', 'afforded': '负担',
+    'appreciate': '感激', 'appreciates': '感激', 'appreciated': '感激',
+    'attract': '吸引', 'attracts': '吸引', 'attracted': '吸引',
+    'connect': '连接', 'connects': '连接', 'connected': '连接',
+    'depend': '依赖', 'depends': '依赖', 'depended': '依赖',
+    'discover': '发现', 'discovers': '发现', 'discovered': '发现',
+    'encourage': '鼓励', 'encourages': '鼓励', 'encouraged': '鼓励',
+    'establish': '建立', 'establishes': '建立', 'established': '建立',
+    'investigate': '调查', 'investigates': '调查', 'investigated': '调查',
+    'identify': '识别', 'identifies': '识别', 'identified': '识别',
+    'organize': '组织', 'organizes': '组织', 'organized': '组织',
+    'recognize': '认出', 'recognizes': '认出', 'recognized': '认出',
+    'replace': '取代', 'replaces': '取代', 'replaced': '取代',
+    'struggle': '奋斗', 'struggles': '奋斗', 'struggled': '奋斗',
+
+    'one': '一', 'two': '二', 'three': '三', 'four': '四', 'five': '五', 'six': '六', 'seven': '七', 'eight': '八', 'nine': '九', 'ten': '十',
+    'first': '第一', 'second': '第二', 'third': '第三', 'last': '最后', 'next': '下一个', 'every': '每一个', 'each': '每一个',
+    'much': '许多', 'many': '许多', 'some': '一些', 'any': '任何', 'more': '更多', 'most': '最多', 'few': '很少', 'little': '少量',
+    'all': '全部', 'both': '两者都', 'no': '不', 'none': '没有一个',
+    'also': '也', 'too': '也', 'very': '非常', 'quite': '相当', 'just': '刚刚', 'only': '只有',
+    'now': '现在', 'then': '然后', 'here': '这里', 'there': '那里', 'always': '总是', 'never': '从不', 'often': '经常', 'sometimes': '有时', 'usually': '通常', 'seldom': '很少',
+    'already': '已经', 'yet': '还', 'still': '仍然', 'ever': '曾经',
+    'again': '再次', 'once': '一次', 'twice': '两次',
+    'together': '一起', 'alone': '独自', 'away': '离开', 'back': '回来',
+    'well': '好', 'badly': '糟糕地', 'quickly': '快速地', 'slowly': '缓慢地', 'carefully': '仔细地', 'easily': '容易地', 'finally': '最终',
+    'really': '真正地', 'actually': '实际上', 'probably': '可能', 'certainly': '当然',
+    'however': '然而', 'therefore': '因此', 'although': '虽然', 'though': '虽然', 'because': '因为', 'since': '自从', 'while': '当', 'until': '直到', 'unless': '除非',
+    'if': '如果', 'when': '当', 'where': '哪里', 'why': '为什么', 'how': '如何', 'what': '什么', 'which': '哪个', 'who': '谁', 'whom': '谁', 'whose': '谁的',
+    'but': '但是', 'and': '和', 'or': '或者', 'so': '所以', 'nor': '也不', 'for': '为了', 'as': '作为', 'with': '和', 'without': '没有',
+    'about': '关于', 'above': '在…之上', 'across': '穿过', 'after': '在…之后', 'against': '反对', 'along': '沿着', 'among': '在…之中', 'around': '周围', 'at': '在', 'before': '在…之前', 'behind': '在…后面', 'below': '在…下面', 'beside': '在旁边', 'between': '在…之间', 'beyond': '超出', 'by': '通过', 'down': '向下', 'during': '在…期间', 'except': '除了', 'from': '从', 'in': '在…里面', 'inside': '在里面', 'into': '进入', 'near': '附近', 'of': '的', 'off': '离开', 'on': '在…上面', 'onto': '到…上面', 'out': '外面', 'outside': '在外面', 'over': '在…之上', 'past': '经过', 'through': '穿过', 'to': '到', 'toward': '朝', 'under': '在…下面', 'up': '向上', 'upon': '在…之上', 'within': '在…之内',
+    'yes': '是的', 'no': '不', 'not': '不', 'ok': '好的', 'please': '请', 'sorry': '抱歉', 'hello': '你好', 'hi': '嗨', 'goodbye': '再见', 'thanks': '谢谢', 'thank': '谢谢', 'welcome': '欢迎',
+
+    // 核心高考/四级形容词
+    'good': '好的', 'better': '更好的', 'best': '最好的', 'bad': '坏的', 'worse': '更差的', 'worst': '最差的',
+    'big': '大的', 'small': '小的', 'large': '大的', 'little': '小的', 'tiny': '微小的', 'huge': '巨大的', 'great': '伟大的', 'massive': '大量的',
+    'long': '长的', 'short': '短的', 'tall': '高的', 'high': '高的', 'low': '低的', 'wide': '宽的', 'narrow': '窄的', 'deep': '深的',
+    'new': '新的', 'old': '旧的', 'young': '年轻的', 'ancient': '古老的', 'modern': '现代的', 'recent': '最近的',
+    'early': '早的', 'late': '晚的', 'fast': '快的', 'quick': '快的', 'slow': '慢的', 'rapid': '迅速的',
+    'easy': '容易的', 'hard': '困难的', 'difficult': '困难的', 'simple': '简单的', 'complex': '复杂的', 'tough': '艰难的',
+    'strong': '强壮的', 'weak': '虚弱的', 'powerful': '强大的', 'healthy': '健康的', 'sick': '生病的', 'ill': '生病的',
+    'rich': '富有的', 'poor': '贫穷的', 'cheap': '便宜的', 'expensive': '昂贵的', 'dear': '亲爱的', 'valuable': '有价值的',
+    'beautiful': '美丽的', 'pretty': '漂亮的', 'handsome': '英俊的', 'ugly': '丑陋的', 'cute': '可爱的', 'lovely': '可爱的',
+    'happy': '快乐的', 'sad': '悲伤的', 'angry': '生气的', 'glad': '高兴的', 'sorry': '抱歉的', 'proud': '自豪的', 'nervous': '紧张的', 'calm': '冷静的', 'excited': '兴奋的', 'tired': '疲倦的', 'bored': '无聊的', 'interested': '感兴趣的', 'surprised': '惊讶的', 'afraid': '害怕的', 'brave': '勇敢的', 'careful': '小心的', 'clever': '聪明的', 'stupid': '愚蠢的', 'smart': '聪明的', 'wise': '明智的', 'kind': '善良的', 'friendly': '友好的', 'polite': '有礼貌的', 'honest': '诚实的', 'lazy': '懒惰的', 'shy': '害羞的', 'strange': '奇怪的', 'famous': '著名的', 'popular': '流行的', 'important': '重要的', 'necessary': '必要的', 'possible': '可能的', 'probable': '可能的', 'certain': '确定的', 'true': '真实的', 'false': '假的', 'real': '真实的', 'right': '正确的', 'wrong': '错误的', 'correct': '正确的', 'proper': '适当的', 'common': '常见的', 'normal': '正常的', 'usual': '通常的', 'special': '特殊的', 'particular': '特别的', 'different': '不同的', 'similar': '相似的', 'same': '相同的', 'whole': '整个的', 'full': '满的', 'empty': '空的', 'open': '开着的', 'closed': '关着的', 'free': '自由的', 'busy': '忙碌的', 'ready': '准备好的', 'clear': '清楚的', 'dark': '黑暗的', 'bright': '明亮的', 'light': '轻的', 'heavy': '重的', 'warm': '温暖的', 'cool': '凉爽的', 'cold': '冷的', 'hot': '热的', 'wet': '湿的', 'dry': '干的', 'clean': '干净的', 'dirty': '脏的', 'fresh': '新鲜的', 'safe': '安全的', 'dangerous': '危险的', 'sure': '肯定的', 'sudden': '突然的', 'main': '主要的', 'major': '主要的', 'minor': '次要的', 'extra': '额外的', 'enough': '足够的', 'great': '伟大的', 'wonderful': '精彩的', 'terrible': '可怕的', 'awful': '糟糕的', 'perfect': '完美的', 'excellent': '优秀的', 'pretty': '漂亮的', 'funny': '有趣的', 'interesting': '有趣的', 'boring': '无聊的', 'exciting': '令人兴奋的', 'amazing': '令人惊奇的', 'surprising': '令人惊讶的', 'useful': '有用的', 'helpful': '有帮助的', 'harmful': '有害的', 'comfortable': '舒适的', 'convenient': '方便的', 'difficult': '困难的', 'natural': '自然的', 'necessary': '必要的', 'official': '官方的', 'personal': '个人的', 'physical': '身体的', 'political': '政治的', 'private': '私人的', 'public': '公共的', 'religious': '宗教的', 'serious': '严重的', 'severe': '严峻的', 'social': '社会的', 'standard': '标准的', 'strict': '严格的', 'suitable': '合适的', 'technical': '技术的', 'traditional': '传统的', 'typical': '典型的', 'various': '各种各样的', 'visual': '视觉的', 'wild': '野生的', 'willing': '愿意的', 'wrong': '错误的', 'anxious': '焦虑的', 'attractive': '有吸引力的', 'aware': '意识到', 'basic': '基本的', 'brief': '简短的', 'broad': '广泛的', 'capable': '有能力的', 'central': '中央的', 'constant': '持续的', 'critical': '关键的', 'current': '当前的', 'delicate': '精致的', 'direct': '直接的', 'distinct': '明显的', 'domestic': '国内的', 'eager': '渴望的', 'effective': '有效的', 'efficient': '高效的', 'emotional': '情感的', 'entire': '全部的', 'equal': '平等的', 'essential': '本质的', 'evident': '明显的', 'exact': '精确的', 'expert': '专家的', 'fair': '公平的', 'familiar': '熟悉的', 'fierce': '凶猛的', 'final': '最终的', 'firm': '坚定的', 'fit': '适合的', 'flat': '平坦的', 'flexible': '灵活的', 'foreign': '外国的', 'formal': '正式的', 'former': '前者的', 'frequent': '频繁的', 'fundamental': '基本的', 'generous': '慷慨的', 'gentle': '温和的', 'global': '全球的', 'gradual': '逐渐的', 'guilty': '有罪的', 'hidden': '隐藏的', 'humble': '谦逊的', 'ideal': '理想的', 'illegal': '非法的', 'immediate': '立即的', 'immense': '巨大的', 'independent': '独立的', 'individual': '个人的', 'inevitable': '不可避免的', 'innocent': '无辜的', 'instant': '瞬间的', 'intellectual': '智力的', 'intelligent': '聪明的', 'intense': '强烈的', 'internal': '内部的', 'international': '国际的', 'invisible': '看不见的', 'joint': '联合的', 'junior': '初级的', 'just': '公正的', 'keen': '热切的', 'legal': '合法的', 'likely': '可能的', 'limited': '有限的', 'local': '当地的', 'logical': '逻辑的', 'loose': '松散的', 'lucky': '幸运的', 'massive': '大量的', 'mental': '精神的', 'mere': '仅仅的', 'mild': '温和的', 'minimum': '最小的', 'mobile': '移动的', 'moderate': '适度的', 'modest': '谦虚的', 'moral': '道德的', 'multiple': '多个的', 'mutual': '相互的', 'mysterious': '神秘的', 'narrow': '狭窄的', 'national': '国家的', 'negative': '消极的', 'noble': '高贵的', 'numerous': '众多的', 'obvious': '明显的', 'occasional': '偶尔的', 'opposite': '相反的', 'optimistic': '乐观的', 'optional': '可选的', 'ordinary': '普通的', 'original': '原始的', 'outstanding': '杰出的', 'partial': '部分的', 'passive': '被动的', 'patient': '耐心的', 'peaceful': '和平的', 'peculiar': '独特的', 'permanent': '永久的', 'pleasant': '令人愉快的', 'positive': '积极的', 'potential': '潜在的', 'precious': '珍贵的', 'precise': '精确的', 'previous': '以前的', 'primary': '主要的', 'primitive': '原始的', 'principal': '主要的', 'prior': '先前的', 'prompt': '迅速的', 'proper': '适当的', 'proud': '自豪的', 'pure': '纯净的', 'racial': '种族的', 'random': '随机的', 'rare': '稀有的', 'rational': '理性的', 'raw': '生的', 'reasonable': '合理的', 'regular': '规律的', 'relevant': '相关的', 'reluctant': '不情愿的', 'remote': '遥远的', 'responsible': '负责的', 'rough': '粗糙的', 'rural': '乡村的', 'sacred': '神圣的', 'satisfied': '满意的', 'scared': '害怕的', 'secret': '秘密的', 'secure': '安全的', 'senior': '高级的', 'sensitive': '敏感的', 'separate': '分开的', 'shallow': '浅的', 'sharp': '锋利的', 'significant': '重要的', 'silent': '沉默的', 'sincere': '真诚的', 'slight': '轻微的', 'smooth': '光滑的', 'soft': '柔软的', 'solid': '坚固的', 'specific': '具体的', 'stable': '稳定的', 'steady': '稳定的', 'steep': '陡峭的', 'straight': '直的', 'strange': '奇怪的', 'stupid': '愚蠢的', 'subsequent': '随后的', 'substantial': '大量的', 'subtle': '微妙的', 'successful': '成功的', 'sufficient': '足够的', 'superior': '优越的', 'supreme': '至高的', 'surplus': '过剩的', 'sweet': '甜的', 'swift': '迅速的', 'symbolic': '象征的', 'sympathetic': '同情的', 'temporary': '暂时的', 'tender': '温柔的', 'tight': '紧的', 'tough': '坚韧的', 'tragic': '悲剧的', 'tremendous': '巨大的', 'uneasy': '不安的', 'unique': '独特的', 'universal': '普遍的', 'urgent': '紧急的', 'vague': '模糊的', 'vain': '徒劳的', 'valid': '有效的', 'various': '各种各样的', 'vast': '广阔的', 'vertical': '垂直的', 'violent': '暴力的', 'virtual': '虚拟的', 'visible': '可见的', 'vital': '至关重要的', 'vivid': '生动的', 'voluntary': '自愿的', 'wealthy': '富有的', 'weary': '疲倦的', 'weird': '怪异的', 'wicked': '邪恶的', 'widespread': '广泛的', 'worthwhile': '值得的', 'worthy': '值得的', 'young': '年轻的',
+
+    // 核心名词
+    'time': '时间', 'year': '年', 'day': '天', 'week': '周', 'month': '月', 'hour': '小时', 'minute': '分钟', 'second': '秒', 'moment': '时刻', 'period': '时期', 'age': '年龄', 'century': '世纪',
+    'way': '方式', 'thing': '事情', 'people': '人们', 'person': '人', 'man': '男人', 'woman': '女人', 'child': '孩子', 'baby': '婴儿', 'boy': '男孩', 'girl': '女孩', 'friend': '朋友', 'family': '家庭', 'home': '家', 'house': '房子', 'room': '房间', 'door': '门', 'window': '窗户', 'table': '桌子', 'chair': '椅子', 'bed': '床',
+    'world': '世界', 'country': '国家', 'city': '城市', 'town': '城镇', 'village': '村庄', 'place': '地方', 'area': '地区', 'region': '区域', 'state': '状态', 'nation': '民族', 'land': '土地', 'water': '水', 'air': '空气', 'fire': '火', 'earth': '地球', 'sun': '太阳', 'moon': '月亮', 'star': '星星', 'sky': '天空', 'sea': '海', 'river': '河流', 'mountain': '山', 'hill': '小山', 'tree': '树', 'flower': '花', 'grass': '草', 'animal': '动物', 'bird': '鸟', 'fish': '鱼', 'dog': '狗', 'cat': '猫', 'horse': '马', 'cow': '牛', 'pig': '猪', 'sheep': '羊',
+    'hand': '手', 'head': '头', 'eye': '眼睛', 'ear': '耳朵', 'nose': '鼻子', 'mouth': '嘴', 'face': '脸', 'hair': '头发', 'arm': '手臂', 'leg': '腿', 'foot': '脚', 'body': '身体', 'heart': '心脏', 'blood': '血', 'skin': '皮肤', 'bone': '骨头',
+    'food': '食物', 'bread': '面包', 'rice': '米饭', 'meat': '肉', 'milk': '牛奶', 'egg': '蛋', 'fruit': '水果', 'vegetable': '蔬菜', 'sugar': '糖', 'salt': '盐', 'oil': '油', 'water': '水', 'tea': '茶', 'coffee': '咖啡',
+    'color': '颜色', 'red': '红色', 'blue': '蓝色', 'green': '绿色', 'yellow': '黄色', 'white': '白色', 'black': '黑色', 'brown': '棕色', 'pink': '粉色', 'grey': '灰色', 'gray': '灰色',
+    'name': '名字', 'number': '数字', 'word': '单词', 'letter': '字母', 'sentence': '句子', 'question': '问题', 'answer': '答案', 'story': '故事', 'book': '书', 'paper': '纸', 'pen': '钢笔', 'pencil': '铅笔', 'phone': '电话', 'computer': '电脑', 'internet': '互联网',
+    'school': '学校', 'class': '班级', 'teacher': '老师', 'student': '学生', 'lesson': '课', 'exam': '考试', 'test': '测试', 'grade': '成绩', 'subject': '科目', 'science': '科学', 'history': '历史', 'math': '数学', 'music': '音乐', 'art': '艺术', 'language': '语言', 'english': '英语', 'chinese': '中文',
+    'company': '公司', 'job': '工作', 'work': '工作', 'business': '商业', 'market': '市场', 'money': '钱', 'price': '价格', 'cost': '成本', 'value': '价值', 'service': '服务',
+    'problem': '问题', 'reason': '原因', 'result': '结果', 'difference': '不同', 'change': '变化', 'example': '例子', 'fact': '事实', 'idea': '想法', 'information': '信息', 'news': '新闻', 'knowledge': '知识', 'experience': '经验', 'practice': '练习', 'skill': '技能',
+    'life': '生活', 'death': '死亡', 'love': '爱', 'hate': '恨', 'hope': '希望', 'dream': '梦想', 'fear': '恐惧', 'truth': '真相', 'freedom': '自由', 'power': '力量', 'force': '力量', 'energy': '能量', 'nature': '自然', 'society': '社会', 'culture': '文化', 'economy': '经济', 'education': '教育', 'health': '健康', 'success': '成功', 'failure': '失败',
+    'part': '部分', 'piece': '块', 'kind': '种类', 'type': '类型', 'sort': '种类', 'group': '小组', 'team': '团队', 'member': '成员', 'number': '数字', 'amount': '数量', 'level': '水平', 'size': '尺寸', 'length': '长度', 'weight': '重量',
+    'beginning': '开始', 'middle': '中间', 'end': '结束', 'top': '顶部', 'bottom': '底部', 'side': '边', 'front': '前面', 'back': '后面', 'outside': '外面', 'inside': '里面', 'left': '左边', 'right': '右边', 'center': '中心', 'corner': '角落', 'edge': '边缘',
+    'action': '行动', 'activity': '活动', 'event': '事件', 'movement': '运动', 'process': '过程', 'step': '步骤', 'method': '方法', 'system': '系统', 'plan': '计划', 'decision': '决定', 'choice': '选择', 'opportunity': '机会', 'chance': '机会', 'ability': '能力', 'effort': '努力', 'progress': '进展',
+    'attention': '注意', 'interest': '兴趣', 'feeling': '感觉', 'thought': '想法', 'opinion': '意见', 'view': '观点', 'attitude': '态度', 'behavior': '行为', 'habit': '习惯', 'character': '性格', 'quality': '品质', 'advantage': '优势', 'disadvantage': '劣势', 'benefit': '好处', 'harm': '伤害', 'danger': '危险',
+    'weather': '天气', 'climate': '气候', 'season': '季节', 'spring': '春天', 'summer': '夏天', 'autumn': '秋天', 'winter': '冬天', 'rain': '雨', 'snow': '雪', 'wind': '风', 'cloud': '云', 'storm': '暴风雨', 'temperature': '温度',
+    'direction': '方向', 'distance': '距离', 'speed': '速度', 'rate': '比率', 'frequency': '频率', 'position': '位置', 'situation': '情况', 'condition': '条件', 'environment': '环境', 'atmosphere': '氛围',
+
+    // 大学四级/六级核心
+    'abandon': '放弃', 'ability': '能力', 'absorb': '吸收', 'abstract': '抽象的', 'abuse': '滥用', 'academic': '学术的', 'accelerate': '加速', 'access': '通道', 'accompany': '陪伴', 'accomplish': '完成',
+    'account': '账户', 'accumulate': '积累', 'accurate': '准确的', 'accuse': '控告', 'acid': '酸', 'acquire': '获得', 'adapt': '适应', 'adequate': '充足的', 'adjust': '调整', 'administration': '管理',
+    'adopt': '采纳', 'advance': '前进', 'advantage': '优势', 'adventure': '冒险', 'advertise': '做广告', 'advice': '建议', 'advise': '建议', 'affair': '事务', 'affect': '影响', 'affection': '感情',
+    'afterward': '后来', 'agency': '代理处', 'agenda': '议程', 'agent': '代理人', 'aggressive': '侵略性的', 'aid': '帮助', 'aim': '目标', 'alarm': '警报', 'alcohol': '酒精', 'alert': '警觉的',
+    'alliance': '联盟', 'allocate': '分配', 'allow': '允许', 'alongside': '在旁边', 'alter': '改变', 'alternative': '替代的', 'amaze': '使惊奇', 'ambition': '野心', 'analysis': '分析', 'analyze': '分析',
+    'ancestor': '祖先', 'angle': '角度', 'anniversary': '周年纪念', 'annual': '年度的', 'anticipate': '预期', 'anxiety': '焦虑', 'apartment': '公寓', 'apologize': '道歉', 'apparent': '明显的', 'appeal': '呼吁',
+    'appetite': '食欲', 'appliance': '电器', 'application': '申请', 'apply': '应用', 'appoint': '任命', 'approach': '接近', 'appropriate': '适当的', 'approve': '批准', 'architecture': '建筑学', 'argue': '争论',
+    'argument': '争论', 'arise': '出现', 'arrange': '安排', 'arrest': '逮捕', 'artificial': '人造的', 'aside': '旁边', 'aspect': '方面', 'assemble': '集合', 'assess': '评估', 'assign': '分配',
+    'assist': '协助', 'associate': '联系', 'assume': '假设', 'assure': '保证', 'atmosphere': '大气', 'attach': '附上', 'attempt': '尝试', 'attend': '参加', 'attitude': '态度', 'attorney': '律师',
+    'attract': '吸引', 'attribute': '属性', 'audience': '观众', 'author': '作者', 'authority': '权威', 'available': '可用的', 'avenue': '大道', 'average': '平均的', 'award': '奖项', 'aware': '意识到',
+    'background': '背景', 'backward': '向后的', 'bacteria': '细菌', 'balance': '平衡', 'ban': '禁止', 'band': '带', 'bank': '银行', 'bar': '酒吧', 'barrier': '障碍', 'base': '基础',
+    'basin': '盆地', 'basis': '基础', 'battery': '电池', 'battle': '战斗', 'bay': '海湾', 'beam': '光束', 'bear': '忍受', 'beast': '野兽', 'beat': '打', 'beauty': '美丽',
+    'behave': '表现', 'behavior': '行为', 'belief': '信念', 'belong': '属于', 'bench': '长凳', 'beneath': '在…之下', 'beneficial': '有益的', 'benefit': '好处', 'besides': '此外', 'bet': '打赌',
+    'bible': '圣经', 'billion': '十亿', 'bind': '绑定', 'biology': '生物学', 'bite': '咬', 'bitter': '苦的', 'blade': '刀片', 'blame': '责备', 'blank': '空白的', 'blast': '爆炸',
+    'bleed': '流血', 'blend': '混合', 'bless': '祝福', 'block': '块', 'blow': '吹', 'board': '板', 'boast': '夸耀', 'bold': '大胆的', 'bomb': '炸弹', 'bond': '联系',
+    'border': '边境', 'bore': '使厌烦', 'borrow': '借', 'bother': '打扰', 'bottle': '瓶子', 'bottom': '底部', 'bound': '束缚', 'bowl': '碗', 'brain': '大脑', 'branch': '分支',
+    'brand': '品牌', 'breast': '乳房', 'breath': '呼吸', 'breathe': '呼吸', 'breed': '繁殖', 'brief': '简短的', 'brilliant': '灿烂的', 'broad': '宽的', 'broadcast': '广播', 'brother': '兄弟',
+    'brush': '刷子', 'budget': '预算', 'build': '建造', 'bulk': '体积', 'bullet': '子弹', 'burden': '负担', 'burn': '燃烧', 'burst': '爆发', 'bury': '埋葬', 'butter': '黄油',
+    'cabin': '小屋', 'cabinet': '内阁', 'cable': '电缆', 'calculate': '计算', 'campaign': '运动', 'campus': '校园', 'cancel': '取消', 'candidate': '候选人', 'capable': '有能力的', 'capacity': '容量',
+    'capital': '首都', 'capture': '捕获', 'carbon': '碳', 'career': '职业', 'careful': '小心的', 'carriage': '马车', 'carve': '雕刻', 'case': '案例', 'cash': '现金', 'cast': '投掷',
+    'catalog': '目录', 'catch': '抓住', 'category': '类别', 'cause': '原因', 'cease': '停止', 'celebrate': '庆祝', 'cell': '细胞', 'cent': '分', 'central': '中心的', 'ceremony': '仪式',
+    'certificate': '证书', 'chain': '链', 'chairman': '主席', 'challenge': '挑战', 'chamber': '房间', 'champion': '冠军', 'channel': '频道', 'chapter': '章节', 'character': '角色', 'charge': '充电',
+    'charity': '慈善', 'chart': '图表', 'chase': '追逐', 'cheap': '便宜的', 'cheat': '作弊', 'chemical': '化学的', 'chief': '主要的', 'childhood': '童年', 'chip': '芯片', 'chocolate': '巧克力',
+    'choice': '选择', 'christian': '基督徒', 'church': '教堂', 'cigarette': '香烟', 'circle': '圆圈', 'circumstance': '环境', 'citizen': '公民', 'civil': '公民的', 'claim': '声称', 'classic': '经典的',
+    'classify': '分类', 'climate': '气候', 'climb': '爬', 'clock': '时钟', 'code': '代码', 'collapse': '崩溃', 'colleague': '同事', 'collect': '收集', 'college': '学院', 'colonial': '殖民的',
+    'colony': '殖民地', 'column': '列', 'combat': '战斗', 'combine': '结合', 'comfort': '安慰', 'command': '命令', 'comment': '评论', 'commerce': '商业', 'commission': '委员会', 'commit': '犯',
+    'committee': '委员会', 'communicate': '交流', 'community': '社区', 'companion': '同伴', 'compare': '比较', 'comparison': '比较', 'compete': '竞争', 'competition': '竞争', 'competitive': '竞争的',
+    'complain': '抱怨', 'complaint': '投诉', 'complex': '复杂的', 'complicated': '复杂的', 'component': '组成部分', 'compose': '组成', 'composition': '作文', 'comprehensive': '全面的', 'comprise': '包含',
+    'compromise': '妥协', 'concentrate': '集中', 'concept': '概念', 'concern': '关心', 'concert': '音乐会', 'conclude': '总结', 'conclusion': '结论', 'concrete': '具体的', 'condemn': '谴责',
+    'condition': '条件', 'conduct': '行为', 'conference': '会议', 'confidence': '自信', 'confident': '自信的', 'confine': '限制', 'confirm': '确认', 'conflict': '冲突', 'confuse': '使困惑',
+    'congress': '国会', 'connect': '连接', 'connection': '连接', 'conscious': '有意识的', 'consequence': '结果', 'conservative': '保守的', 'considerable': '相当大的', 'considerate': '体贴的',
+    'consist': '由…组成', 'consistent': '一致的', 'constant': '不断的', 'construct': '建造', 'construction': '建设', 'consult': '咨询', 'consume': '消费', 'consumer': '消费者', 'consumption': '消费',
+    'contact': '联系', 'contain': '包含', 'container': '容器', 'contemporary': '当代的', 'contend': '争辩', 'content': '内容', 'contest': '比赛', 'context': '背景', 'continent': '大陆',
+    'continual': '持续的', 'contract': '合同', 'contrary': '相反的', 'contrast': '对比', 'contribute': '贡献', 'contribution': '贡献', 'controversial': '有争议的', 'controversy': '争议',
+    'convenient': '方便的', 'convention': '惯例', 'conventional': '传统的', 'converse': '交谈', 'convert': '转换', 'convey': '传达', 'convince': '说服', 'cooperate': '合作', 'coordinate': '协调',
+    'cope': '应对', 'copper': '铜', 'copy': '复制', 'core': '核心', 'corporate': '公司的', 'correct': '正确的', 'correspond': '对应', 'corridor': '走廊', 'corrupt': '腐败的', 'cost': '成本',
+    'cotton': '棉花', 'council': '委员会', 'count': '计数', 'counter': '柜台', 'countryside': '农村', 'county': '县', 'couple': '夫妻', 'courage': '勇气', 'course': '课程', 'court': '法庭',
+    'cousin': '堂兄妹', 'cover': '覆盖', 'crack': '裂缝', 'craft': '工艺', 'crash': '碰撞', 'create': '创造', 'creation': '创造', 'creative': '有创造力的', 'creature': '生物', 'credit': '信用',
+    'crew': '船员', 'crime': '犯罪', 'criminal': '罪犯', 'crisis': '危机', 'criteria': '标准', 'critic': '批评家', 'critical': '关键的', 'criticism': '批评', 'criticize': '批评', 'crop': '庄稼',
+    'cross': '穿过', 'crowd': '人群', 'crucial': '关键的', 'cruel': '残忍的', 'crush': '压碎', 'cry': '哭', 'cultural': '文化的', 'culture': '文化', 'cure': '治愈', 'curious': '好奇的',
+    'current': '当前的', 'curriculum': '课程', 'curse': '诅咒', 'curve': '曲线', 'cushion': '垫子', 'custom': '习俗', 'customer': '顾客', 'cycle': '周期', 'daily': '每日的', 'damage': '损害',
+    'danger': '危险', 'dare': '敢', 'data': '数据', 'database': '数据库', 'dawn': '黎明', 'deadline': '截止日期', 'deal': '处理', 'debate': '辩论', 'debt': '债务', 'decade': '十年',
+    'decay': '腐烂', 'deceive': '欺骗', 'decent': '体面的', 'declare': '宣布', 'decline': '下降', 'decorate': '装饰', 'decrease': '减少', 'dedicate': '奉献', 'defeat': '打败', 'defend': '防御',
+    'defense': '防御', 'define': '定义', 'definite': '明确的', 'definition': '定义', 'degree': '程度', 'delay': '延迟', 'deliberate': '故意的', 'delicate': '精致的', 'delicious': '美味的',
+    'deliver': '递送', 'delivery': '递送', 'demand': '需求', 'democracy': '民主', 'demonstrate': '展示', 'deny': '否认', 'depart': '出发', 'department': '部门', 'departure': '出发',
+    'depend': '依赖', 'dependent': '依赖的', 'depict': '描绘', 'deposit': '存款', 'depress': '使沮丧', 'depression': '抑郁', 'derive': '源自', 'deserve': '值得', 'design': '设计',
+    'designer': '设计师', 'desirable': '理想的', 'desire': '渴望', 'desk': '书桌', 'desperate': '绝望的', 'despite': '尽管', 'destination': '目的地', 'destroy': '摧毁', 'destruction': '破坏',
+    'detail': '细节', 'detect': '检测', 'determination': '决心', 'determine': '决定', 'device': '设备', 'devil': '魔鬼', 'devote': '致力于', 'diagram': '图表', 'dialogue': '对话',
+    'diet': '饮食', 'differ': '不同', 'dig': '挖', 'digest': '消化', 'digital': '数字的', 'dignity': '尊严', 'dilemma': '困境', 'dimension': '维度', 'dioxide': '二氧化物',
+    'diploma': '文凭', 'directly': '直接地', 'director': '导演', 'dirty': '脏的', 'disable': '使残疾', 'disappear': '消失', 'disappoint': '使失望', 'disaster': '灾难', 'discard': '丢弃',
+    'discipline': '纪律', 'discover': '发现', 'discovery': '发现', 'discrimination': '歧视', 'dismiss': '解雇', 'disorder': '混乱', 'display': '展示', 'dispose': '处理', 'dispute': '争论',
+    'distance': '距离', 'distant': '遥远的', 'distinction': '区别', 'distinguish': '区分', 'distribute': '分配', 'distribution': '分配', 'district': '地区', 'disturb': '打扰', 'diverse': '多样的',
+    'diversity': '多样性', 'divide': '分开', 'division': '分开', 'document': '文件', 'dollar': '美元', 'domestic': '国内的', 'dominate': '支配', 'donate': '捐赠', 'double': '双倍的',
+    'doubt': '怀疑', 'downtown': '市中心', 'draft': '草案', 'drag': '拖', 'drain': '排水', 'drama': '戏剧', 'dramatic': '戏剧性的', 'drawback': '缺点', 'dread': '恐惧',
+    'drift': '漂流', 'drop': '掉落', 'drought': '干旱', 'drown': '溺水', 'due': '到期的', 'dump': '倾倒', 'durable': '耐用的', 'dust': '灰尘', 'duty': '职责', 'dynamic': '动态的',
+    'earn': '赚', 'earthquake': '地震', 'ease': '轻松', 'eastern': '东方的', 'echo': '回声', 'economy': '经济', 'edge': '边缘', 'edition': '版本', 'editor': '编辑',
+    'educate': '教育', 'effective': '有效的', 'efficient': '高效的', 'elaborate': '精心制作的', 'elderly': '年长的', 'elect': '选举', 'election': '选举', 'electric': '电的', 'electronic': '电子的',
+    'element': '元素', 'eliminate': '消除', 'embrace': '拥抱', 'emerge': '出现', 'emergency': '紧急情况', 'emission': '排放', 'emotion': '情感', 'emphasis': '强调', 'emphasize': '强调',
+    'empire': '帝国', 'employ': '雇佣', 'employee': '员工', 'employer': '雇主', 'employment': '就业', 'enable': '使能够', 'encounter': '遇到', 'ending': '结局', 'endure': '忍受',
+    'enforce': '执行', 'engage': '从事', 'engine': '引擎', 'engineer': '工程师', 'enormous': '巨大的', 'enquiry': '询问', 'ensure': '确保', 'enterprise': '企业', 'entertain': '娱乐',
+    'enthusiasm': '热情', 'entire': '整个的', 'entitle': '授予权利', 'entry': '进入', 'environment': '环境', 'episode': '片段', 'equip': '装备', 'equipment': '设备', 'equivalent': '等价的',
+    'era': '时代', 'error': '错误', 'escape': '逃跑', 'especially': '特别地', 'essay': '文章', 'establish': '建立', 'estate': '庄园', 'estimate': '估计', 'evaluate': '评估',
+    'evening': '晚上', 'evidence': '证据', 'evident': '明显的', 'evil': '邪恶的', 'evolution': '进化', 'evolve': '进化', 'exact': '精确的', 'examine': '检查', 'exceed': '超过',
+    'excellent': '优秀的', 'exception': '例外', 'excess': '过量', 'exchange': '交换', 'excite': '使兴奋', 'exclude': '排除', 'exclusive': '独有的', 'excuse': '借口', 'execute': '执行',
+    'executive': '执行的', 'exercise': '练习', 'exhibit': '展览', 'exhibition': '展览', 'expand': '扩大', 'expansion': '扩张', 'expense': '费用', 'experiment': '实验', 'expert': '专家',
+    'expire': '过期', 'explode': '爆炸', 'exploit': '利用', 'explore': '探索', 'export': '出口', 'expose': '暴露', 'exposure': '暴露', 'extend': '延伸', 'extension': '延伸',
+    'extensive': '广泛的', 'extent': '程度', 'external': '外部的', 'extraordinary': '非凡的', 'extreme': '极端的', 'fabric': '织物', 'facility': '设施', 'factor': '因素', 'factory': '工厂',
+    'faculty': '能力', 'failure': '失败', 'fairly': '公平地', 'faith': '信念', 'faithful': '忠实的', 'false': '假的', 'fame': '名声', 'famine': '饥荒', 'fancy': '幻想',
+    'fantastic': '极好的', 'fantasy': '幻想', 'fashion': '时尚', 'fatal': '致命的', 'fate': '命运', 'fault': '过错', 'favor': '喜爱', 'favorite': '最喜欢的', 'feature': '特征',
+    'federal': '联邦的', 'fee': '费用', 'feedback': '反馈', 'female': '女性的', 'festival': '节日', 'fiber': '纤维', 'fiction': '小说', 'field': '田野', 'fierce': '凶猛的',
+    'figure': '数字', 'file': '文件', 'filter': '过滤器', 'finance': '金融', 'financial': '金融的', 'finding': '发现', 'finger': '手指', 'firm': '公司', 'fisherman': '渔夫',
+    'fixed': '固定的', 'flame': '火焰', 'flash': '闪光', 'flee': '逃跑', 'flesh': '肉', 'flexible': '灵活的', 'flight': '航班', 'float': '漂浮', 'flood': '洪水',
+    'flourish': '繁荣', 'flow': '流动', 'focus': '焦点', 'folk': '民间', 'forbid': '禁止', 'forecast': '预报', 'foreigner': '外国人', 'forest': '森林', 'forever': '永远',
+    'forgive': '原谅', 'form': '形式', 'formal': '正式的', 'format': '格式', 'formation': '形成', 'former': '以前的', 'formula': '公式', 'forth': '向前', 'fortunate': '幸运的',
+    'fortune': '财富', 'forum': '论坛', 'forward': '向前', 'fossil': '化石', 'foundation': '基础', 'fountain': '喷泉', 'fraction': '分数', 'framework': '框架', 'frank': '坦白的',
+    'freeze': '冻结', 'freight': '货物', 'frequency': '频率', 'friction': '摩擦', 'frost': '霜', 'frown': '皱眉', 'frozen': '冷冻的', 'fuel': '燃料', 'fulfill': '履行',
+    'function': '功能', 'fund': '基金', 'fundamental': '基本的', 'funeral': '葬礼', 'fur': '毛皮', 'furniture': '家具', 'furthermore': '此外', 'gain': '获得', 'gallery': '画廊',
+    'gap': '差距', 'garage': '车库', 'garbage': '垃圾', 'gardener': '园丁', 'garlic': '大蒜', 'gas': '气体', 'gasoline': '汽油', 'gather': '聚集', 'gay': '快乐的',
+    'gaze': '凝视', 'gender': '性别', 'gene': '基因', 'general': '一般的', 'generate': '产生', 'generation': '一代', 'generous': '慷慨的', 'genius': '天才', 'genre': '类型',
+    'gentle': '温和的', 'genuine': '真正的', 'gesture': '手势', 'ghost': '鬼魂', 'giant': '巨大的', 'gift': '礼物', 'glance': '瞥一眼', 'glass': '玻璃', 'glimpse': '一瞥',
+    'global': '全球的', 'globe': '地球', 'glory': '荣耀', 'goal': '目标', 'god': '神', 'gold': '金子', 'golden': '金色的', 'govern': '治理', 'government': '政府',
+    'governor': '州长', 'grab': '抓取', 'grace': '优雅', 'gradually': '逐渐地', 'grain': '谷物', 'grammar': '语法', 'grand': '宏伟的', 'grant': '授予', 'graph': '图表',
+    'grasp': '抓住', 'gravity': '重力', 'greedy': '贪婪的', 'greenhouse': '温室', 'grief': '悲伤', 'grind': '磨碎', 'grip': '紧握', 'grocery': '杂货店', 'gross': '总的',
+    'growth': '增长', 'guarantee': '保证', 'guidance': '指导', 'guide': '指导', 'guideline': '指南', 'guilty': '有罪的', 'guitar': '吉他', 'gulf': '海湾', 'gum': '口香糖',
+    'guy': '家伙', 'habitat': '栖息地', 'hail': '冰雹', 'halt': '停止', 'ham': '火腿', 'hammer': '锤子', 'handful': '一把', 'handle': '处理', 'handsome': '英俊的',
+    'handwriting': '书写', 'handy': '方便的', 'hang': '悬挂', 'happiness': '幸福', 'harbor': '港', 'harden': '变硬', 'hardly': '几乎不', 'hardware': '硬件', 'harmony': '和谐',
+    'harvest': '收获', 'haste': '匆忙', 'hat': '帽子', 'hatred': '仇恨', 'hazard': '危险', 'headline': '标题', 'headquarters': '总部', 'heal': '治愈', 'heap': '堆',
+    'heaven': '天堂', 'heavily': '沉重地', 'hedge': '树篱', 'height': '高度', 'helicopter': '直升机', 'hell': '地狱', 'hemisphere': '半球', 'hence': '因此', 'herb': '草药',
+    'herd': '兽群', 'heritage': '遗产', 'hero': '英雄', 'hesitate': '犹豫', 'highlight': '强调', 'highway': '公路', 'hike': '远足', 'hint': '暗示', 'hip': '臀部',
+    'hire': '雇佣', 'historian': '历史学家', 'historical': '历史的', 'hobby': '爱好', 'hollow': '中空的', 'holy': '神圣的', 'honor': '荣誉', 'hook': '钩子', 'horizon': '地平线',
+    'horror': '恐怖', 'host': '主人', 'hostile': '敌对的', 'household': '家庭', 'housing': '住房', 'hug': '拥抱', 'humanity': '人性', 'humor': '幽默', 'hunt': '打猎',
+    'hurricane': '飓风', 'hydrogen': '氢', 'hypothesis': '假说', 'ideal': '理想的', 'identical': '相同的', 'identify': '识别', 'identity': '身份', 'ideology': '意识形态',
+    'ignorance': '无知', 'ignore': '忽视', 'illustrate': '说明', 'image': '图像', 'imaginary': '想象的', 'imagination': '想象力', 'immediate': '立即的', 'immigrant': '移民',
+    'immigrate': '移民', 'immigration': '移民', 'immune': '免疫的', 'impact': '影响', 'implement': '实施', 'implication': '含义', 'imply': '暗示', 'import': '进口',
+    'impose': '强加', 'impress': '给…印象', 'impression': '印象', 'impressive': '印象深刻的', 'imprison': '监禁', 'improvement': '改进', 'impulse': '冲动', 'incident': '事件',
+    'incline': '倾斜', 'income': '收入', 'incorporate': '合并', 'increasingly': '日益地', 'incredible': '难以置信的', 'indeed': '确实', 'independence': '独立', 'independent': '独立的',
+    'index': '索引', 'indicate': '表明', 'indication': '指示', 'indicator': '指标', 'indirect': '间接的', 'individual': '个人的', 'industrial': '工业的', 'industry': '工业',
+    'inevitable': '不可避免的', 'infant': '婴儿', 'infect': '感染', 'infer': '推断', 'inferior': '低等的', 'infinite': '无限的', 'inflation': '通货膨胀', 'influence': '影响',
+    'influential': '有影响的', 'inform': '通知', 'ingredient': '成分', 'inhabitant': '居民', 'inherit': '继承', 'initial': '最初的', 'initiative': '倡议', 'inject': '注射',
+    'injure': '伤害', 'injury': '伤害', 'inner': '内部的', 'innocent': '无辜的', 'innovation': '创新', 'input': '输入', 'inquiry': '询问', 'insect': '昆虫',
+    'insert': '插入', 'insight': '洞察力', 'insist': '坚持', 'inspect': '检查', 'inspiration': '灵感', 'inspire': '激励', 'install': '安装', 'instance': '实例',
+    'instant': '瞬间的', 'instinct': '本能', 'institute': '机构', 'institution': '机构', 'instruct': '指导', 'instruction': '指示', 'instrument': '工具', 'insult': '侮辱',
+    'insurance': '保险', 'insure': '确保', 'integrate': '整合', 'intellectual': '智力的', 'intelligence': '智力', 'intelligent': '聪明的', 'intend': '打算', 'intense': '强烈的',
+    'intention': '意图', 'interact': '互动', 'interaction': '互动', 'interest': '兴趣', 'interior': '内部的', 'interpret': '解释', 'interpretation': '解释', 'interrupt': '打断',
+    'interval': '间隔', 'intervention': '干预', 'intimate': '亲密的', 'invade': '入侵', 'invasion': '入侵', 'invent': '发明', 'invention': '发明', 'invest': '投资',
+    'investigate': '调查', 'investigation': '调查', 'investment': '投资', 'investor': '投资者', 'invisible': '看不见的', 'invitation': '邀请', 'involve': '涉及', 'involvement': '参与',
+    'isolate': '隔离', 'issue': '问题', 'item': '项目', 'jail': '监狱', 'jam': '果酱', 'journal': '期刊', 'journalist': '记者', 'journey': '旅行', 'judge': '判断',
+    'judgment': '判断', 'jungle': '丛林', 'junior': '初级的', 'jury': '陪审团', 'justice': '正义', 'justify': '证明正当', 'keen': '热衷的', 'kneel': '跪下', 'knit': '编织',
+    'knot': '结', 'label': '标签', 'labor': '劳动', 'lack': '缺乏', 'ladder': '梯子', 'lag': '滞后', 'landscape': '风景', 'lane': '小巷', 'lap': '膝盖',
+    'largely': '大部分地', 'laser': '激光', 'latter': '后者的', 'laughter': '笑声', 'launch': '发射', 'laundry': '洗衣', 'lavatory': '厕所', 'lawyer': '律师', 'layer': '层',
+    'layout': '布局', 'leadership': '领导力', 'leading': '主要的', 'leaf': '叶子', 'league': '联盟', 'lean': '倾斜', 'leap': '跳跃', 'lease': '租约', 'leather': '皮革',
+    'legal': '合法的', 'legend': '传说', 'legislation': '立法', 'legitimate': '合法的', 'leisure': '休闲', 'lemon': '柠檬', 'length': '长度', 'lens': '镜头', 'lest': '以免',
+    'liable': '有责任的', 'liberal': '自由的', 'liberty': '自由', 'librarian': '图书管理员', 'library': '图书馆', 'license': '执照', 'lid': '盖子', 'lie': '躺', 'lifetime': '一生',
+    'likelihood': '可能性', 'limb': '肢体', 'limit': '限制', 'limitation': '限制', 'limited': '有限的', 'link': '联系', 'lion': '狮子', 'lip': '嘴唇', 'liquid': '液体',
+    'liquor': '酒', 'list': '列表', 'literacy': '读写能力', 'literally': '字面上地', 'literary': '文学的', 'literature': '文学', 'liver': '肝脏', 'living': '生活', 'load': '负载',
+    'loan': '贷款', 'lobby': '大厅', 'locate': '位于', 'location': '位置', 'lock': '锁', 'log': '记录', 'logic': '逻辑', 'logical': '逻辑的', 'lonely': '孤独的',
+    'loop': '循环', 'loose': '松的', 'loosen': '松开', 'lord': '主', 'loud': '大声的', 'lovely': '可爱的', 'lower': '较低的', 'loyal': '忠诚的', 'loyalty': '忠诚',
+    'luggage': '行李', 'lung': '肺', 'luxury': '奢侈的', 'machinery': '机械', 'magic': '魔法', 'magnet': '磁铁', 'magnetic': '磁性的', 'magnificent': '壮丽的',
+    'maid': '女仆', 'mainland': '大陆', 'maintain': '维持', 'maintenance': '维护', 'majority': '多数', 'maker': '制造者', 'male': '男性的', 'mall': '购物中心',
+    'management': '管理', 'manager': '经理', 'mankind': '人类', 'manner': '方式', 'manufacturer': '制造商', 'manufacturing': '制造业', 'margin': '边缘', 'marine': '海洋的',
+    'married': '已婚的', 'marry': '结婚', 'mask': '面具', 'mass': '质量', 'massive': '大量的', 'master': '大师', 'match': '匹配', 'mate': '伙伴', 'material': '材料',
+    'mathematics': '数学', 'matter': '事情', 'mature': '成熟的', 'maximum': '最大的', 'mayor': '市长', 'meanwhile': '与此同时', 'measure': '测量', 'measurement': '测量',
+    'mechanic': '机械工', 'mechanical': '机械的', 'mechanism': '机制', 'medal': '奖牌', 'media': '媒体', 'medical': '医学的', 'medicine': '药', 'medium': '中等的',
+    'membership': '会员资格', 'memorial': '纪念的', 'merchant': '商人', 'mercy': '怜悯', 'merely': '仅仅', 'merger': '合并', 'merit': '优点', 'mess': '混乱',
+    'messenger': '信使', 'meter': '米', 'metric': '公制的', 'midnight': '午夜', 'mild': '温和的', 'military': '军事的', 'mill': '磨坊', 'millionaire': '百万富翁',
+    'mineral': '矿物', 'minimum': '最小的', 'minister': '部长', 'ministry': '部', 'minor': '较小的', 'minority': '少数', 'minus': '减去', 'miracle': '奇迹',
+    'mirror': '镜子', 'miserable': '悲惨的', 'mislead': '误导', 'missile': '导弹', 'missing': '缺少的', 'mission': '使命', 'mist': '薄雾', 'misunderstand': '误解',
+    'mixture': '混合物', 'mode': '模式', 'moderate': '适度的', 'modest': '谦虚的', 'modify': '修改', 'moisture': '水分', 'molecule': '分子', 'monitor': '监控',
+    'monk': '修道士', 'monopoly': '垄断', 'monthly': '每月的', 'monument': '纪念碑', 'mood': '情绪', 'moral': '道德的', 'moreover': '而且', 'mortal': '终有一死的',
+    'mortgage': '抵押', 'mostly': '大部分地', 'motion': '运动', 'motivate': '激励', 'motivation': '动力', 'motive': '动机', 'motor': '马达', 'mount': '登上',
+    'mountainous': '多山的', 'mourn': '哀悼', 'mouse': '鼠标', 'mouthful': '一口', 'multiple': '多个的', 'multiply': '乘', 'muscle': '肌肉', 'museum': '博物馆',
+    'mushroom': '蘑菇', 'musician': '音乐家', 'mutual': '相互的', 'mysterious': '神秘的', 'mystery': '神秘', 'myth': '神话', 'namely': '即', 'nasty': '令人讨厌的',
+    'nationality': '国籍', 'navy': '海军', 'nearby': '附近的', 'neat': '整洁的', 'necessarily': '必然地', 'necessity': '必需品', 'negative': '消极的', 'neglect': '忽视',
+    'negotiate': '谈判', 'negotiation': '谈判', 'neighbor': '邻居', 'neighborhood': '社区', 'nerve': '神经', 'nest': '巢', 'network': '网络', 'neutral': '中立的',
+    'nevertheless': '然而', 'niche': '利基', 'nightmare': '噩梦', 'nitrogen': '氮', 'noble': '高贵的', 'nod': '点头', 'noise': '噪音', 'nominate': '提名',
+    'nonsense': '废话', 'norm': '规范', 'normal': '正常的', 'normally': '正常地', 'northern': '北方的', 'notebook': '笔记本', 'notion': '概念', 'novel': '小说',
+    'nowhere': '无处', 'nuclear': '核的', 'numerous': '众多的', 'nursery': '托儿所', 'nursing': '护理', 'nutrition': '营养', 'obey': '服从', 'object': '物体',
+    'objection': '反对', 'objective': '客观的', 'obligation': '义务', 'observe': '观察', 'observer': '观察者', 'obstacle': '障碍', 'obtain': '获得', 'obvious': '明显的',
+    'occasion': '场合', 'occupy': '占据', 'occur': '发生', 'occurrence': '发生', 'odd': '奇怪的', 'offense': '进攻', 'offensive': '进攻性的', 'officer': '军官',
+    'official': '官方的', 'offspring': '后代', 'operate': '操作', 'operation': '操作', 'operator': '操作员', 'opponent': '对手', 'opportunity': '机会', 'oppose': '反对',
+    'opposite': '相反的', 'opposition': '反对', 'option': '选项', 'orbit': '轨道', 'orchestra': '管弦乐队', 'organ': '器官', 'organic': '有机的', 'organization': '组织',
+    'organize': '组织', 'orient': '定向', 'orientation': '定位', 'origin': '起源', 'original': '原始的', 'originate': '起源于', 'otherwise': '否则', 'outcome': '结果',
+    'outdoor': '户外的', 'outer': '外部的', 'outlet': '出口', 'outline': '大纲', 'output': '输出', 'outset': '开始', 'outside': '外面', 'outstanding': '杰出的',
+    'overall': '整体的', 'overcome': '克服', 'overlook': '忽视', 'overseas': '海外的', 'owe': '欠', 'owner': '所有者', 'ownership': '所有权', 'oxygen': '氧气',
+    'pace': '步伐', 'pack': '包', 'package': '包裹', 'packet': '小包', 'pad': '垫', 'painful': '痛苦的', 'painter': '画家', 'painting': '绘画', 'pair': '对',
+    'palace': '宫殿', 'pale': '苍白的', 'palm': '手掌', 'pan': '平底锅', 'panel': '面板', 'panic': '恐慌', 'paragraph': '段落', 'parallel': '平行的',
+    'parcel': '包裹', 'parliament': '议会', 'participant': '参与者', 'participate': '参与', 'particle': '粒子', 'particular': '特别的', 'partly': '部分地', 'partner': '伙伴',
+    'passage': '段落', 'passenger': '乘客', 'passion': '热情', 'passive': '被动的', 'passport': '护照', 'password': '密码', 'paste': '粘贴', 'pat': '轻拍',
+    'patch': '补丁', 'path': '路径', 'patience': '耐心', 'pattern': '模式', 'pause': '暂停', 'pavement': '人行道', 'payment': '付款', 'peace': '和平',
+    'peak': '顶峰', 'peasant': '农民', 'peculiar': '独特的', 'peer': '同龄人', 'penalty': '惩罚', 'penetrate': '穿透', 'pension': '养老金', 'pepper': '胡椒',
+    'per': '每', 'perceive': '感知', 'percentage': '百分比', 'perception': '感知', 'perfectly': '完美地', 'perform': '表演', 'performance': '表演', 'performer': '表演者',
+    'perfume': '香水', 'period': '时期', 'permanent': '永久的', 'permission': '允许', 'permit': '允许', 'persist': '坚持', 'personality': '个性', 'personnel': '人员',
+    'perspective': '观点', 'persuade': '说服', 'pet': '宠物', 'petrol': '汽油', 'phase': '阶段', 'phenomenon': '现象', 'philosopher': '哲学家', 'philosophy': '哲学',
+    'photo': '照片', 'phrase': '短语', 'physical': '身体的', 'physician': '内科医生', 'physicist': '物理学家', 'physics': '物理学', 'piano': '钢琴', 'pick': '挑选',
+    'picture': '图片', 'pie': '馅饼', 'pile': '堆', 'pill': '药丸', 'pillar': '柱子', 'pilot': '飞行员', 'pin': '针', 'pine': '松树', 'pint': '品脱',
+    'pioneer': '先驱', 'pipe': '管子', 'pit': '坑', 'pitch': '投掷', 'pity': '怜悯', 'placement': '放置', 'plain': '平原', 'plan': '计划', 'plantation': '种植园',
+    'plastic': '塑料', 'plate': '盘子', 'platform': '平台', 'pleasure': '愉悦', 'pledge': '誓言', 'plot': '情节', 'plug': '插头', 'plunge': '跳入',
+    'plural': '复数', 'plus': '加', 'pocket': '口袋', 'poem': '诗', 'poet': '诗人', 'poetry': '诗歌', 'poison': '毒药', 'poisonous': '有毒的', 'pole': '杆',
+    'policy': '政策', 'polish': '抛光', 'polite': '礼貌的', 'politician': '政治家', 'politics': '政治', 'poll': '民意调查', 'pollution': '污染', 'pond': '池塘',
+    'pool': '水池', 'pop': '流行', 'pope': '教皇', 'porch': '门廊', 'pork': '猪肉', 'port': '港口', 'portable': '便携的', 'porter': '搬运工', 'portion': '部分',
+    'portrait': '肖像', 'pose': '姿势', 'possession': '拥有', 'possibility': '可能性', 'poster': '海报', 'postpone': '推迟', 'pot': '罐', 'potential': '潜在的',
+    'pottery': '陶器', 'pour': '倾倒', 'poverty': '贫困', 'powder': '粉末', 'powerful': '强大的', 'practical': '实际的', 'pray': '祈祷', 'prayer': '祈祷',
+    'preach': '布道', 'preceding': '前面的', 'precious': '珍贵的', 'precise': '精确的', 'predict': '预测', 'prediction': '预测', 'preface': '前言', 'prefer': '更喜欢',
+    'preference': '偏好', 'pregnancy': '怀孕', 'pregnant': '怀孕的', 'prejudice': '偏见', 'preliminary': '初步的', 'preparation': '准备', 'prescribe': '开药方',
+    'prescription': '处方', 'presence': '存在', 'presentation': '演示', 'preserve': '保存', 'president': '总统', 'pressure': '压力', 'presumably': '大概', 'pretend': '假装',
+    'pretty': '漂亮的', 'prevail': '盛行', 'prevent': '防止', 'previous': '以前的', 'prey': '猎物', 'priest': '牧师', 'primarily': '主要地', 'primary': '主要的',
+    'prime': '首要的', 'primitive': '原始的', 'prince': '王子', 'princess': '公主', 'principal': '主要的', 'principle': '原则', 'print': '打印', 'printer': '打印机',
+    'prior': '先前的', 'priority': '优先', 'prison': '监狱', 'prisoner': '囚犯', 'privacy': '隐私', 'privilege': '特权', 'probable': '很可能的', 'probe': '探测',
+    'proceed': '进行', 'process': '过程', 'processing': '处理', 'processor': '处理器', 'proclaim': '声明', 'produce': '生产', 'producer': '生产者', 'production': '生产',
+    'productive': '有生产力的', 'productivity': '生产力', 'profession': '职业', 'professional': '专业的', 'professor': '教授', 'profile': '简介', 'profit': '利润',
+    'profound': '深远的', 'program': '程序', 'progressive': '进步的', 'prohibit': '禁止', 'project': '项目', 'prolong': '延长', 'prominent': '突出的', 'promise': '承诺',
+    'promote': '促进', 'promotion': '晋升', 'prompt': '迅速的', 'proof': '证据', 'propaganda': '宣传', 'properly': '适当地', 'property': '财产', 'proportion': '比例',
+    'proposal': '提议', 'propose': '提议', 'proposed': '被提议的', 'prospect': '前景', 'prosper': '繁荣', 'prosperity': '繁荣', 'prosperous': '繁荣的', 'protective': '保护的',
+    'protein': '蛋白质', 'protest': '抗议', 'proudly': '自豪地', 'prove': '证明', 'proverb': '谚语', 'provide': '提供', 'province': '省', 'provision': '供应',
+    'provoke': '激怒', 'psychological': '心理的', 'psychologist': '心理学家', 'psychology': '心理学', 'pub': '酒馆', 'publication': '出版', 'publish': '出版',
+    'publisher': '出版者', 'pudding': '布丁', 'pulse': '脉搏', 'pump': '泵', 'punch': '打孔', 'punctual': '准时的', 'punish': '惩罚', 'punishment': '惩罚',
+    'purchase': '购买', 'purple': '紫色的', 'purpose': '目的', 'purse': '钱包', 'pursue': '追求', 'pursuit': '追求', 'puzzle': '谜', 'qualified': '合格的',
+    'qualify': '使合格', 'quality': '质量', 'quantity': '数量', 'quarter': '季度', 'queen': '女王', 'quest': '探索', 'queue': '队列', 'quit': '退出',
+    'quiz': '测验', 'quote': '引用', 'racial': '种族的', 'radiation': '辐射', 'radical': '激进的', 'rage': '愤怒', 'raid': '突袭', 'rail': '铁轨',
+    'railroad': '铁路', 'rainbow': '彩虹', 'rally': '集会', 'range': '范围', 'rank': '等级', 'rapid': '迅速的', 'rarely': '很少地', 'rat': '老鼠',
+    'rate': '率', 'ratio': '比率', 'rational': '理性的', 'raw': '生的', 'ray': '光线', 'reach': '到达', 'react': '反应', 'reaction': '反应',
+    'readily': '容易地', 'reading': '阅读', 'realistic': '现实的', 'reality': '现实', 'realization': '实现', 'realm': '领域', 'rear': '后面的',
+    'reasonable': '合理的', 'reasonably': '合理地', 'rebel': '反叛', 'rebellion': '反叛', 'rebuild': '重建', 'recall': '回忆', 'receipt': '收据',
+    'receiver': '接收者', 'recent': '最近的', 'reception': '接待', 'recession': '衰退', 'recipe': '食谱', 'recognition': '识别', 'recognize': '认出',
+    'recommend': '推荐', 'recommendation': '推荐', 'reconstruct': '重建', 'recovery': '恢复', 'recreation': '娱乐', 'recruit': '招募', 'reduction': '减少',
+    'refer': '参考', 'reference': '参考', 'reflect': '反映', 'reflection': '反映', 'reform': '改革', 'refresh': '使恢复', 'refrigerator': '冰箱', 'refuge': '避难',
+    'refugee': '难民', 'refusal': '拒绝', 'regard': '视为', 'regarding': '关于', 'regardless': '不管', 'regime': '政权', 'region': '地区', 'register': '注册',
+    'registration': '注册', 'regret': '后悔', 'regularly': '有规律地', 'regulate': '调节', 'regulation': '规定', 'reinforce': '加强', 'reject': '拒绝',
+    'relate': '涉及', 'relation': '关系', 'relationship': '关系', 'relative': '相对的', 'relax': '放松', 'relaxation': '放松', 'release': '释放', 'relevant': '相关的',
+    'reliable': '可靠的', 'relief': '救济', 'relieve': '缓解', 'religion': '宗教', 'religious': '宗教的', 'reluctant': '不情愿的', 'rely': '依赖',
+    'remain': '保持', 'remark': '评论', 'remarkable': '显著的', 'remedy': '补救', 'reminder': '提醒', 'remote': '遥远的', 'removal': '移除', 'render': '使成为',
+    'renew': '更新', 'rent': '租金', 'repair': '修理', 'repeat': '重复', 'repeatedly': '重复地', 'repetition': '重复', 'replace': '取代', 'replacement': '替换',
+    'reportedly': '据报道', 'reporter': '记者', 'represent': '代表', 'representation': '代表', 'representative': '代表', 'reproduce': '繁殖', 'republic': '共和国',
+    'reputation': '名声', 'request': '请求', 'rescue': '营救', 'resemble': '相似', 'reservation': '预订', 'reserve': '保留', 'reservoir': '水库',
+    'residence': '居住', 'resident': '居民', 'residential': '住宅的', 'resign': '辞职', 'resist': '抵抗', 'resistance': '抵抗', 'resolution': '决心',
+    'resolve': '解决', 'resort': '度假地', 'resource': '资源', 'respectively': '分别地', 'respond': '回应', 'response': '回应', 'responsibility': '责任',
+    'restless': '不安的', 'restore': '恢复', 'restrain': '抑制', 'restraint': '抑制', 'restrict': '限制', 'restriction': '限制', 'result': '结果',
+    'resume': '继续', 'retail': '零售', 'retain': '保持', 'retire': '退休', 'retirement': '退休', 'retreat': '撤退', 'reveal': '揭示', 'revenue': '收入',
+    'reverse': '相反的', 'revise': '修订', 'revolution': '革命', 'revolutionary': '革命的', 'reward': '奖励', 'rhythm': '节奏', 'rib': '肋骨', 'ribbon': '丝带',
+    'rid': '摆脱', 'ridge': '山脊', 'ridiculous': '荒谬的', 'rifle': '步枪', 'rigid': '僵硬的', 'riot': '暴动', 'rip': '撕', 'rise': '上升',
+    'risk': '风险', 'ritual': '仪式', 'rival': '对手', 'roar': '咆哮', 'rob': '抢劫', 'robbery': '抢劫', 'robot': '机器人', 'robust': '强健的',
+    'rocket': '火箭', 'rod': '杆', 'role': '角色', 'roll': '滚动', 'romance': '浪漫', 'romantic': '浪漫的', 'roof': '屋顶', 'root': '根',
+    'rope': '绳子', 'rotate': '旋转', 'rotation': '旋转', 'rotten': '腐烂的', 'roughly': '粗略地', 'rout': '溃败', 'route': '路线', 'routine': '常规',
+    'row': '行', 'royal': '王室的', 'rug': '地毯', 'ruin': '毁灭', 'ruler': '统治者', 'rumor': '谣言', 'rural': '乡村的', 'rush': '冲',
+    'sacrifice': '牺牲', 'sail': '航行', 'sailor': '水手', 'saint': '圣人', 'sake': '缘故', 'salad': '沙拉', 'salary': '薪资', 'sale': '销售',
+    'salesman': '销售员', 'salmon': '三文鱼', 'sample': '样品', 'sanction': '制裁', 'satellite': '卫星', 'satisfaction': '满意', 'satisfy': '使满意',
+    'sauce': '酱汁', 'saucer': '茶托', 'sausage': '香肠', 'saving': '储蓄', 'scale': '规模', 'scan': '扫描', 'scandal': '丑闻', 'scarce': '缺乏的',
+    'scarcely': '几乎不', 'scare': '惊吓', 'scatter': '分散', 'scenario': '场景', 'schedule': '日程', 'scheme': '方案', 'scholar': '学者', 'scholarship': '奖学金',
+    'scientific': '科学的', 'scissors': '剪刀', 'scope': '范围', 'score': '分数', 'scout': '侦察', 'scrape': '刮', 'scratch': '抓', 'scream': '尖叫',
+    'screen': '屏幕', 'screw': '螺丝', 'script': '脚本', 'seal': '密封', 'search': '搜索', 'secondary': '次要的', 'secretary': '秘书', 'section': '部分',
+    'sector': '部门', 'secure': '安全的', 'security': '安全', 'seed': '种子', 'seek': '寻求', 'segment': '部分', 'seize': '抓住', 'select': '选择',
+    'selection': '选择', 'self': '自己', 'semester': '学期', 'seminar': '研讨会', 'senate': '参议院', 'senator': '参议员', 'senior': '年长的',
+    'sensation': '感觉', 'sensible': '明智的', 'sensitive': '敏感的', 'sentence': '句子', 'sentiment': '情感', 'separate': '分开的', 'sequence': '序列',
+    'series': '系列', 'session': '会议', 'setting': '设置', 'settle': '解决', 'settlement': '定居', 'severe': '严重的', 'sew': '缝纫', 'sex': '性别',
+    'sexual': '性的', 'shadow': '影子', 'shade': '阴凉', 'shake': '摇动', 'shame': '羞愧', 'shampoo': '洗发水', 'shape': '形状', 'shareholder': '股东',
+    'shark': '鲨鱼', 'shelter': '庇护所', 'shield': '盾牌', 'shift': '转变', 'shine': '照耀', 'shipment': '装运', 'shock': '震惊', 'shore': '海岸',
+    'shortage': '短缺', 'shortcoming': '缺点', 'shortly': '不久', 'shot': '射击', 'shoulder': '肩膀', 'shout': '喊叫', 'shower': '淋浴', 'shrink': '收缩',
+    'shrug': '耸肩', 'sight': '视力', 'sign': '标志', 'signal': '信号', 'signature': '签名', 'significance': '重要性', 'significant': '重要的',
+    'silence': '沉默', 'silicon': '硅', 'silk': '丝绸', 'silver': '银', 'similarly': '类似地', 'simplicity': '简单', 'simplify': '简化',
+    'sin': '罪', 'singular': '单一的', 'sink': '下沉', 'sip': '吸吮', 'site': '地点', 'situation': '情况', 'sketch': '素描', 'ski': '滑雪',
+    'skilled': '熟练的', 'skillful': '熟练的', 'skim': '浏览', 'slam': '砰地关上', 'slave': '奴隶', 'slavery': '奴隶制', 'sleep': '睡觉', 'slice': '切片',
+    'slide': '滑动', 'slight': '轻微的', 'slip': '滑倒', 'slogan': '口号', 'slope': '斜坡', 'smart': '聪明的', 'smell': '气味', 'smile': '微笑',
+    'smoke': '烟', 'smooth': '光滑的', 'snake': '蛇', 'snap': '折断', 'snowball': '雪球', 'soak': '浸泡', 'soap': '肥皂', 'soar': '翱翔',
+    'so-called': '所谓的', 'soccer': '足球', 'social': '社会的', 'sock': '袜子', 'soda': '苏打水', 'soft': '柔软的', 'software': '软件', 'soil': '土壤',
+    'solar': '太阳的', 'soldier': '士兵', 'sole': '唯一的', 'solely': '唯一地', 'solemn': '庄严的', 'solid': '固体', 'solution': '解决方案',
+    'solve': '解决', 'somehow': '不知何故', 'somewhat': '有点', 'sore': '疼痛的', 'soul': '灵魂', 'sour': '酸的', 'source': '来源', 'southern': '南方的',
+    'sovereign': '主权的', 'spade': '铲子', 'span': '跨度', 'spare': '多余的', 'spark': '火花', 'sparkle': '闪烁', 'speaker': '演讲者', 'spear': '矛',
+    'specialist': '专家', 'specialize': '专门研究', 'species': '物种', 'specific': '具体的', 'specifically': '具体地', 'specify': '指定', 'specimen': '标本',
+    'spectacle': '景象', 'spectacular': '壮观的', 'spectator': '观众', 'spectrum': '光谱', 'speculate': '推测', 'speech': '演讲', 'spell': '拼写',
+    'sphere': '球体', 'spider': '蜘蛛', 'spin': '旋转', 'spine': '脊椎', 'spiritual': '精神的', 'spit': '吐', 'splendid': '壮丽的',
+    'split': '分裂', 'spoil': '破坏', 'spokesman': '发言人', 'sponge': '海绵', 'sponsor': '赞助商', 'spontaneous': '自发的', 'spoon': '勺子',
+    'spot': '斑点', 'spouse': '配偶', 'spray': '喷雾', 'spread': '传播', 'spring': '春天', 'spy': '间谍', 'square': '广场', 'squeeze': '挤压',
+    'stability': '稳定', 'stable': '稳定的', 'stadium': '体育场', 'staff': '工作人员', 'stage': '阶段', 'stain': '污渍', 'stair': '楼梯', 'stake': '赌注',
+    'stale': '陈旧的', 'stamp': '邮票', 'statue': '雕像', 'status': '地位', 'steady': '稳定的', 'steal': '偷', 'steam': '蒸汽', 'steel': '钢',
+    'steep': '陡峭的', 'steer': '驾驶', 'stem': '茎', 'stereo': '立体声', 'stereotype': '刻板印象', 'stick': '棍子', 'sticky': '粘的',
+    'stiff': '僵硬的', 'stimulate': '刺激', 'stimulus': '刺激', 'stir': '搅拌', 'stock': '股票', 'stocking': '长袜', 'stomach': '胃', 'stool': '凳子',
+    'storage': '存储', 'store': '商店', 'stove': '炉子', 'strain': '压力', 'strand': '股', 'strap': '带子', 'strategic': '战略的', 'strategy': '策略',
+    'straw': '稻草', 'strawberry': '草莓', 'stream': '溪流', 'strengthen': '加强', 'stress': '压力', 'stretch': '伸展', 'strictly': '严格地',
+    'strike': '打击', 'striking': '显著的', 'string': '字符串', 'strip': '条', 'stripe': '条纹', 'stroke': '中风', 'structure': '结构',
+    'studio': '工作室', 'stuff': '东西', 'style': '风格', 'subdivide': '再分', 'subject': '主题', 'submarine': '潜水艇', 'submission': '提交',
+    'submit': '提交', 'subordinate': '下属', 'subscribe': '订阅', 'subsequent': '随后的', 'substance': '物质', 'substantial': '大量的',
+    'substitute': '替代品', 'subtle': '微妙的', 'subtract': '减去', 'suburb': '郊区', 'subway': '地铁', 'succession': '连续', 'successive': '连续的',
+    'suck': '吸', 'sue': '起诉', 'suffer': '遭受', 'suffering': '痛苦', 'sufficient': '足够的', 'suggest': '建议', 'suggestion': '建议',
+    'suicide': '自杀', 'suit': '适合', 'suitable': '合适的', 'suite': '套房', 'sulfur': '硫磺', 'sum': '总和', 'summarize': '总结', 'summary': '总结',
+    'summit': '峰会', 'sunlight': '阳光', 'sunrise': '日出', 'sunset': '日落', 'sunshine': '阳光', 'superficial': '表面的', 'superior': '优越的',
+    'supermarket': '超市', 'supervise': '监督', 'supervision': '监督', 'supplement': '补充', 'supply': '供应', 'supreme': '最高的', 'surface': '表面',
+    'surgery': '手术', 'surplus': '过剩', 'surrender': '投降', 'surround': '包围', 'surroundings': '环境', 'survey': '调查', 'survival': '生存',
+    'survive': '幸存', 'survivor': '幸存者', 'suspect': '怀疑', 'suspend': '暂停', 'suspension': '暂停', 'suspicion': '怀疑', 'suspicious': '可疑的',
+    'sustain': '维持', 'sustainable': '可持续的', 'swallow': '吞咽', 'swamp': '沼泽', 'swear': '发誓', 'sweat': '汗', 'sweater': '毛衣',
+    'sweep': '扫', 'swell': '肿胀', 'swift': '迅速的', 'swim': '游泳', 'swing': '摇摆', 'switch': '开关', 'sword': '剑', 'symbol': '符号',
+    'sympathy': '同情', 'symptom': '症状', 'syndrome': '综合症', 'synthesis': '合成', 'synthetic': '合成的', 'system': '系统', 'systematic': '系统的',
+    'tablet': '平板电脑', 'tackle': '处理', 'tag': '标签', 'tail': '尾巴', 'tale': '故事', 'talent': '才能', 'tank': '坦克', 'tap': '轻敲',
+    'tape': '磁带', 'target': '目标', 'tariff': '关税', 'task': '任务', 'taste': '味道', 'tax': '税', 'taxi': '出租车', 'tear': '眼泪',
+    'technique': '技术', 'technology': '技术', 'tedious': '乏味的', 'teenager': '青少年', 'telescope': '望远镜', 'temper': '脾气', 'temple': '寺庙',
+    'temporary': '临时的', 'tempt': '引诱', 'temptation': '诱惑', 'tend': '趋向', 'tendency': '趋势', 'tender': '温柔的', 'tennis': '网球',
+    'tense': '紧张的', 'tension': '紧张', 'tent': '帐篷', 'terminal': '终端', 'territory': '领土', 'terror': '恐怖', 'terrorist': '恐怖分子',
+    'testimony': '证词', 'textbook': '教科书', 'textile': '纺织品', 'theme': '主题', 'theoretical': '理论的', 'theory': '理论', 'therapy': '治疗',
+    'thereby': '因此', 'thermometer': '温度计', 'thick': '厚的', 'thief': '小偷', 'thigh': '大腿', 'thirst': '口渴', 'thorough': '彻底的',
+    'thought': '思想', 'thoughtful': '深思的', 'thread': '线', 'threat': '威胁', 'threaten': '威胁', 'threshold': '门槛', 'thrill': '激动',
+    'thrive': '繁荣', 'throat': '喉咙', 'throne': '王座', 'thrust': '刺', 'thumb': '拇指', 'thunder': '雷声', 'tick': '滴答', 'tide': '潮汐',
+    'tidy': '整洁的', 'tie': '系', 'tight': '紧的', 'tile': '瓷砖', 'timber': '木材', 'tin': '锡', 'tip': '小费', 'tire': '轮胎',
+    'tissue': '组织', 'title': '标题', 'toast': '烤面包', 'tobacco': '烟草', 'toe': '脚趾', 'toilet': '厕所', 'tolerance': '容忍',
+    'tolerate': '容忍', 'toll': '通行费', 'tomato': '番茄', 'tone': '语气', 'tongue': '舌头', 'tool': '工具', 'tooth': '牙齿', 'topic': '话题',
+    'torture': '折磨', 'toss': '抛', 'total': '总的', 'touch': '触摸', 'tough': '艰难的', 'tour': '旅行', 'tourism': '旅游业', 'tourist': '游客',
+    'toward': '朝', 'towel': '毛巾', 'tower': '塔', 'toxic': '有毒的', 'trace': '痕迹', 'track': '轨道', 'tractor': '拖拉机', 'trade': '贸易',
+    'trademark': '商标', 'tradition': '传统', 'tragedy': '悲剧', 'trail': '小径', 'transfer': '转移', 'transform': '转变', 'transformation': '转变',
+    'transit': '运输', 'transition': '过渡', 'translate': '翻译', 'translation': '翻译', 'transmission': '传输', 'transmit': '传输', 'transparent': '透明的',
+    'transport': '运输', 'transportation': '运输', 'trap': '陷阱', 'trash': '垃圾', 'tray': '托盘', 'treasure': '财宝', 'treatment': '治疗',
+    'treaty': '条约', 'tremble': '颤抖', 'tremendous': '巨大的', 'trend': '趋势', 'trial': '试验', 'triangle': '三角形', 'tribe': '部落',
+    'trick': '诡计', 'trifle': '琐事', 'trigger': '触发', 'trim': '修剪', 'triumph': '胜利', 'troop': '军队', 'tropical': '热带的',
+    'troublesome': '麻烦的', 'truly': '真正地', 'trunk': '树干', 'trust': '信任', 'tube': '管子', 'tuition': '学费', 'tune': '曲调',
+    'tunnel': '隧道', 'turbine': '涡轮', 'tutor': '导师', 'twist': '扭转', 'typewriter': '打字机', 'typical': '典型的', 'tyre': '轮胎',
+    'ugly': '丑陋的', 'ultimate': '最终的', 'umbrella': '雨伞', 'unable': '不能的', 'unanimous': '一致的', 'unaware': '不知道的', 'uncertain': '不确定的',
+    'uncle': '叔叔', 'uncomfortable': '不舒服的', 'unconscious': '无意识的', 'undergo': '经历', 'undergraduate': '本科生', 'underground': '地下的',
+    'underlie': '构成基础', 'underline': '强调', 'undermine': '削弱', 'undertake': '承担', 'undertaking': '任务', 'undoubtedly': '毫无疑问地',
+    'uneasy': '不安的', 'unemployment': '失业', 'unexpected': '意外的', 'unfair': '不公平的', 'unfortunate': '不幸的', 'unhappy': '不开心的',
+    'uniform': '制服', 'union': '联盟', 'unique': '独特的', 'unity': '统一', 'universal': '普遍的', 'universe': '宇宙', 'university': '大学',
+    'unlikely': '不太可能的', 'unload': '卸载', 'unusual': '不寻常的', 'unwilling': '不情愿的', 'update': '更新', 'upgrade': '升级', 'uphold': '维护',
+    'upper': '上方的', 'upright': '直立的', 'upset': '心烦的', 'urban': '城市的', 'urge': '催促', 'usage': '使用', 'utility': '公用设施',
+    'utilize': '利用', 'utter': '完全的', 'vacant': '空的', 'vacation': '假期', 'vacuum': '真空', 'vague': '模糊的', 'vain': '徒劳的',
+    'valid': '有效的', 'valley': '山谷', 'valuable': '有价值的', 'van': '货车', 'vanish': '消失', 'vapor': '蒸汽', 'variable': '可变的',
+    'variation': '变化', 'vary': '变化', 'vast': '广阔的', 'vegetarian': '素食者', 'vehicle': '车辆', 'velocity': '速度', 'venture': '冒险',
+    'verb': '动词', 'verify': '验证', 'version': '版本', 'vertical': '垂直的', 'vessel': '容器', 'veteran': '老兵', 'via': '通过',
+    'vibrate': '振动', 'vibration': '振动', 'vice': '罪恶', 'victim': '受害者', 'victory': '胜利', 'video': '视频', 'vigorous': '有力的',
+    'vinegar': '醋', 'violate': '违反', 'violation': '违反', 'violence': '暴力', 'violent': '暴力的', 'violin': '小提琴', 'virtually': '实际上',
+    'virtue': '美德', 'virus': '病毒', 'visa': '签证', 'visible': '可见的', 'vision': '视力', 'visual': '视觉的', 'vital': '至关重要的',
+    'vitamin': '维生素', 'vivid': '生动的', 'vocabulary': '词汇', 'vocation': '职业', 'voice': '声音', 'volcano': '火山', 'volume': '音量',
+    'voluntary': '自愿的', 'volunteer': '志愿者', 'vote': '投票', 'voter': '投票者', 'voyage': '航行', 'wage': '工资', 'wagon': ' wagon 货车',
+    'waist': '腰', 'wallet': '钱包', 'wander': '漫步', 'ward': '病房', 'warehouse': '仓库', 'warfare': '战争', 'warmth': '温暖',
+    'warn': '警告', 'warning': '警告', 'warrant': '保证', 'warrior': '战士', 'warship': '战舰', 'wash': '洗', 'waste': '浪费',
+    'watch': '手表', 'waterfall': '瀑布', 'wave': '波浪', 'wax': '蜡', 'weaken': '削弱', 'weakness': '弱点', 'weapon': '武器',
+    'welfare': '福利', 'western': '西方的', 'whale': '鲸鱼', 'wheat': '小麦', 'wheel': '轮子', 'whereas': '然而', 'whip': '鞭子',
+    'whisper': '低语', 'whistle': '口哨', 'wholly': '完全地', 'wicked': '邪恶的', 'widespread': '广泛的', 'widow': '寡妇', 'width': '宽度',
+    'willing': '愿意的', 'win': '赢', 'wine': '葡萄酒', 'wing': '翅膀', 'winner': '赢家', 'wipe': '擦', 'wire': '电线', 'wisdom': '智慧',
+    'wit': '机智', 'withdraw': '撤回', 'withdrawal': '撤回', 'withstand': '承受', 'witness': '目击者', 'wooden': '木制的', 'wool': '羊毛',
+    'workforce': '劳动力', 'workshop': '车间', 'worship': '崇拜', 'worthless': '无价值的', 'wound': '伤口', 'wrap': '包裹', 'wreck': '沉船',
+    'wrist': '手腕', 'writing': '写作', 'yard': '院子', 'yawn': '打哈欠', 'yell': '喊叫', 'yield': '产量', 'zone': '区域', 'zoo': '动物园',
+    'depression': '抑郁', 'desperate': '绝望的', 'frustration': '挫折', 'confusion': '困惑', 'embarrass': '使尴尬', 'sympathy': '同情', 'curiosity': '好奇心',
+    'jealous': '嫉妒的', 'elegant': '优雅的', 'splendid': '极好的', 'gorgeous': '华丽的', 'fascinating': '迷人的', 'charming': '迷人的', 'delight': '高兴',
+    'disgust': '厌恶', 'disappointment': '失望', 'annoy': '使烦恼', 'irritate': '激怒', 'resist': '抵抗', 'submit': '屈从', 'obey': '服从', 'rebel': '反抗',
+    'command': '命令', 'defy': '违抗', 'surrender': '投降', 'compete': '竞争', 'conquer': '征服', 'defeat': '击败', 'overcome': '克服', 'yield': '让步',
+    'arise': '出现', 'cease': '停止', 'commence': '开始', 'continue': '继续', 'delay': '延迟', 'endure': '忍受', 'persist': '坚持', 'resume': '重新开始',
+    'hesitate': '犹豫', 'accelerate': '加速', 'hasten': '匆忙', 'linger': '逗留', 'loom': '逼近', 'vanish': '消失', 'emerge': '出现', 'fade': '褪去',
+    'marvelous': '了不起的', 'outstanding': '杰出的', 'remarkable': '非凡的', 'superb': '极好的', 'terrific': '极好的', 'awesome': '令人敬畏的',
+    'horrible': '可怕的', 'dreadful': '可怕的', 'frightful': '可怕的', 'terrifying': '可怕的', 'fearless': '无畏的', 'courageous': '勇敢的',
+    'bold': '大胆的', 'daring': '大胆的', 'heroic': '英雄的', 'noble': '高贵的', 'gallant': '英勇的', 'mighty': '强大的', 'robust': '强健的',
+    'vigorous': '精力充沛的', 'energetic': '精力充沛的', 'dynamic': '动态的', 'lively': '活泼的', 'vivid': '生动的', 'animated': '生动的',
+    'dull': '枯燥的', 'tedious': '冗长的', 'monotonous': '单调的', 'dreary': '沉闷的', 'gloomy': '阴郁的', 'grim': '严酷的', 'somber': '阴沉的',
+    'cheerful': '快乐的', 'merry': '愉快的', 'joyful': '喜悦的', 'jolly': '欢乐的', 'delightful': '令人愉快的', 'pleasant': '令人愉快的',
+    'sorrow': '悲伤', 'grief': '悲痛', 'misery': '痛苦', 'agony': '极大的痛苦', 'distress': '痛苦', 'anguish': '痛苦', 'woe': '悲哀',
+    'anger': '愤怒', 'fury': '暴怒', 'rage': '大怒', 'indignation': '愤慨', 'wrath': '愤怒', 'irritation': '恼怒', 'annoyance': '烦恼',
+    'zeal': '热情', 'passion': '激情', 'enthusiasm': '热情', 'fervor': '热情', 'ardor': '热情', 'eagerness': '渴望', 'keenness': '热切',
+    'shrewd': '精明的', 'acute': '敏锐的', 'keen': '敏锐的', 'sharp': '锋利的', 'astute': '精明的', 'intelligent': '聪明的', 'brilliant': '才华横溢的',
+    'silly': '愚蠢的', 'foolish': '愚蠢的', 'absurd': '荒谬的', 'ridiculous': '可笑的', 'nonsense': '胡说', 'preposterous': '荒谬的',
+    'scarce': '稀少的', 'rare': '稀有的', 'uncommon': '不常见的', 'infrequent': '不频繁的', 'sparse': '稀疏的', 'scant': '不足的',
+    'abundant': '丰富的', 'plentiful': '充足的', 'ample': '充足的', 'copious': '大量的', 'profuse': '丰富的', 'lavish': '丰富的',
+    'artificial': '人工的', 'fake': '假的', 'counterfeit': '伪造的', 'false': '假的', 'forged': '伪造的', 'imitation': '模仿的', 'bogus': '假的',
+    'authentic': '真正的', 'genuine': '真实的', 'legitimate': '合法的', 'real': '真实的', 'valid': '有效的', 'bona fide': '真实的',
+    'conspicuous': '显眼的', 'prominent': '突出的', 'noticeable': '显而易见的', 'evident': '明显的', 'apparent': '明显的', 'obvious': '明显的',
+    'obscure': '模糊的', 'ambiguous': '模棱两可的', 'vague': '模糊的', 'unclear': '不清楚的', 'indistinct': '模糊的', 'faint': '模糊的',
+    'beneficial': '有益的', 'advantageous': '有利的', 'favorable': '有利的', 'profitable': '有利可图的', 'wholesome': '有益健康的', 'salutary': '有益的',
+    'detrimental': '有害的', 'harmful': '有害的', 'damaging': '破坏性的', 'injurious': '有害的', 'pernicious': '有害的', 'deleterious': '有害的',
+    'explicit': '明确的', 'specific': '具体的', 'definite': '确定的', 'clear': '清晰的', 'precise': '精确的', 'exact': '准确的', 'detailed': '详细的',
+    'approximately': '大约', 'roughly': '粗略地', 'about': '大约', 'around': '大约', 'circa': '大约', 'nearly': '几乎', 'almost': '几乎',
+    'absolutely': '绝对地', 'completely': '完全地', 'totally': '完全地', 'entirely': '完全地', 'fully': '完全地', 'thoroughly': '彻底地', 'utterly': '完全地',
+    'barely': '几乎不', 'hardly': '几乎不', 'scarcely': '几乎不', 'rarely': '很少', 'seldom': '很少', 'infrequently': '不频繁地',
+    'nevertheless': '然而', 'nonetheless': '然而', 'notwithstanding': '尽管', 'however': '然而', 'whereas': '然而', 'while': '然而', 'yet': '然而',
+    'consequently': '因此', 'thus': '因此', 'hence': '因此', 'accordingly': '因此', 'therefore': '因此', 'so': '所以', 'thereby': '因此',
+    'furthermore': '此外', 'moreover': '而且', 'besides': '此外', 'additionally': '此外', 'likewise': '同样地', 'similarly': '类似地',
+    'meanwhile': '与此同时', 'simultaneously': '同时地', 'contemporaneously': '同时地', 'concurrently': '同时地',
+    'fierce': '凶猛的', 'savage': '野蛮的', 'brutal': '残忍的', 'cruel': '残忍的', 'ruthless': '无情的', 'merciless': '无情的', 'inhumane': '不人道的',
+    'charitable': '慈善的', 'compassionate': '有同情心的', 'humane': '人道的', 'merciful': '仁慈的', 'benevolent': '仁慈的', 'kindhearted': '好心的',
+    'diverse': '多样的', 'various': '各种各样的', 'assorted': '多样的', 'heterogeneous': '异质的', 'multifarious': '多样的', 'varied': '多样的',
+    'uniform': '一致的', 'consistent': '一致的', 'identical': '相同的', 'homogeneous': '同质的', 'analogous': '类似的', 'comparable': '可比较的',
+    'domestic': '国内的', 'internal': '内部的', 'civil': '国内的', 'home': '国内的', 'native': '本国的', 'indigenous': '本土的',
+    'foreign': '外国的', 'alien': '外国的', 'exotic': '异国的', 'overseas': '海外的', 'external': '外部的', 'international': '国际的',
+    'demand': '需求', 'supply': '供给', 'shortage': '短缺', 'surplus': '过剩', 'scarcity': '不足', 'abundance': '丰富', 'lack': '缺乏', 'plenty': '充足',
+    'purchase': '购买', 'acquire': '获得', 'procure': '获得', 'obtain': '获得', 'gain': '获得', 'secure': '获得', 'attain': '获得', 'earn': '赚取',
+    'influence': '影响', 'affect': '影响', 'impact': '影响', 'effect': '影响', 'consequence': '结果', 'outcome': '结果', 'result': '结果',
+    'voluntary': '自愿的', 'spontaneous': '自发的', 'optional': '可选的', 'elective': '选修的', 'discretionary': '自由决定的', 'unforced': '非强迫的',
+    'compulsory': '强制性的', 'mandatory': '强制性的', 'obligatory': '义务的', 'required': '必需的', 'necessary': '必要的', 'essential': '必要的',
+    'abundant': '丰富的', 'ample': '充足的', 'copious': '大量的', 'plentiful': '充足的', 'profuse': '大量的', 'rich': '丰富的', 'generous': '丰盛的',
+    'deficient': '不足的', 'inadequate': '不足的', 'insufficient': '不足的', 'meager': '贫乏的', 'scant': '不足的', 'sparse': '稀疏的',
+    'famous': '著名的', 'renowned': '著名的', 'notable': '著名的', 'eminent': '杰出的', 'distinguished': '杰出的', 'celebrated': '著名的', 'prominent': '著名的',
+    'notorious': '臭名昭著的', 'infamous': '声名狼藉的', 'disreputable': '名声不好的', 'scandalous': '可耻的', 'shameful': '可耻的', 'dishonorable': '不光彩的',
+    'satisfy': '满足', 'gratify': '使满足', 'content': '满足', 'appease': '平息', 'quench': '满足', 'fulfill': '满足', 'indulge': '纵容',
+    'frustrate': '使沮丧', 'thwart': '阻挠', 'foil': '阻止', 'baffle': '使困惑', 'perplex': '使困惑', 'confuse': '使困惑', 'bewilder': '使困惑',
+    'struggle': '奋斗', 'strive': '努力', 'endeavor': '努力', 'labor': '努力', 'toil': '辛苦', 'exert': '尽力', 'strain': '尽力',
+    'terminate': '终止', 'conclude': '结束', 'finish': '完成', 'complete': '完成', 'cease': '停止', 'end': '结束', 'halt': '停止', 'stop': '停止',
+    'initiate': '开始', 'launch': '启动', 'begin': '开始', 'commence': '开始', 'start': '开始', 'embark': '开始', 'originate': '起源',
+    'enhance': '提高', 'improve': '改进', 'boost': '促进', 'strengthen': '加强', 'reinforce': '加强', 'fortify': '加强', 'augment': '增加',
+    'diminish': '减少', 'decrease': '减少', 'lessen': '减少', 'reduce': '减少', 'decline': '下降', 'shrink': '收缩', 'dwindle': '缩小', 'wane': '减弱',
+    'preserve': '保存', 'conserve': '保存', 'protect': '保护', 'safeguard': '保护', 'shield': '保护', 'guard': '守卫', 'defend': '防御',
+    'destroy': '摧毁', 'demolish': '拆除', 'ruin': '毁灭', 'devastate': '破坏', 'ravage': '破坏', 'wreck': '破坏', 'annihilate': '消灭',
+    'construct': '建造', 'build': '建造', 'assemble': '装配', 'fabricate': '制造', 'manufacture': '制造', 'erect': '建造', 'establish': '建立',
+    'investigate': '调查', 'examine': '检查', 'inspect': '检查', 'probe': '探究', 'scrutinize': '仔细检查', 'explore': '探索', 'research': '研究',
+    'comprehend': '理解', 'understand': '理解', 'grasp': '掌握', 'perceive': '理解', 'conceive': '设想', 'apprehend': '理解', 'discern': '领悟',
+    'contradict': '矛盾', 'refute': '反驳', 'dispute': '争议', 'challenge': '挑战', 'oppose': '反对', 'defy': '违抗', 'resist': '抵抗',
+    'acknowledge': '承认', 'recognize': '认可', 'admit': '承认', 'confess': '承认', 'grant': '承认', 'concede': '承认', 'allow': '承认',
+    'condemn': '谴责', 'denounce': '谴责', 'criticize': '批评', 'censure': '指责', 'blame': '责备', 'reproach': '责备', 'rebuke': '指责',
+    'praise': '赞扬', 'commend': '赞扬', 'applaud': '称赞', 'laud': '赞美', 'acclaim': '欢呼', 'extol': '赞美', 'glorify': '赞美',
+    'subsurface': '地下', 'algorithm': '算法', 'amplify': '放大', 'analog': '模拟', 'bandwidth': '带宽', 'binary': '二进制', 'bitmap': '位图',
+    'buffer': '缓冲区', 'byte': '字节', 'calibrate': '校准', 'catalyst': '催化剂', 'circuit': '电路', 'compress': '压缩', 'compute': '计算',
+    'conductor': '导体', 'configuration': '配置', 'console': '控制台', 'contamination': '污染', 'convergence': '收敛', 'corrosion': '腐蚀',
+    'crystal': '晶体', 'cyber': '网络', 'debug': '调试', 'decompress': '解压', 'deploy': '部署', 'diagnostic': '诊断', 'dielectric': '电介质',
+    'diffraction': '衍射', 'diode': '二极管', 'discharge': '放电', 'dispersion': '色散', 'dissipate': '消散', 'distortion': '失真',
+    'domain': '域', 'dosage': '剂量', 'duct': '管道', 'eclipse': '日食', 'ecosystem': '生态系统', 'elastic': '弹性的', 'electrode': '电极',
+    'electromagnetic': '电磁的', 'electron': '电子', 'embedded': '嵌入式的', 'emission': '排放', 'encapsulate': '封装', 'encryption': '加密',
+    'entropy': '熵', 'enzyme': '酶', 'equator': '赤道', 'equilibrium': '平衡', 'erase': '擦除', 'erosion': '侵蚀', 'evaporate': '蒸发',
+    'evolve': '进化', 'excavate': '挖掘', 'excitation': '激发', 'exhaust': '排气', 'extract': '提取', 'fabrication': '制造', 'facet': '方面',
+    'fiber': '纤维', 'filtration': '过滤', 'fission': '裂变', 'fixture': '固定装置', 'fluctuation': '波动', 'fluorescence': '荧光',
+    'fossil': '化石', 'fracture': '断裂', 'frequency': '频率', 'friction': '摩擦', 'fusion': '融合', 'galaxy': '星系', 'gasoline': '汽油',
+    'gel': '凝胶', 'generator': '发电机', 'genome': '基因组', 'geology': '地质学', 'geothermal': '地热的', 'gland': '腺体', 'gradient': '梯度',
+    'granule': '颗粒', 'gravitational': '引力的', 'grid': '网格', 'groundwater': '地下水', 'habitat': '栖息地', 'hardware': '硬件',
+    'harmonic': '谐波', 'hazardous': '危险的', 'hemisphere': '半球', 'heterogeneous': '异质的', 'hormone': '激素', 'hybrid': '混合的',
+    'hydraulic': '液压的', 'hydrocarbon': '碳氢化合物', 'hydrogen': '氢', 'hydrothermal': '热液的', 'hypothesis': '假设', 'ignition': '点火',
+    'illuminate': '照亮', 'immune': '免疫的', 'impedance': '阻抗', 'impulse': '脉冲', 'induce': '诱导', 'inertia': '惯性', 'infrared': '红外线',
+    'inoculation': '接种', 'insulin': '胰岛素', 'integrated': '集成的', 'interface': '界面', 'interference': '干扰', 'intermediate': '中间的',
+    'interpolation': '插值', 'inverter': '逆变器', 'ion': '离子', 'iteration': '迭代', 'kinetic': '动能的', 'laminar': '层流的',
+    'laser': '激光', 'latency': '延迟', 'latitude': '纬度', 'lattice': '晶格', 'leverage': '杠杆作用', 'ligament': '韧带',
+    'likelihood': '可能性', 'linear': '线性的', 'liquefy': '液化', 'lithium': '锂', 'longitude': '经度', 'lubricate': '润滑',
+    'luminescence': '发光', 'magnetic': '磁性的', 'magnitude': '幅度', 'manifold': '歧管', 'manuscript': '手稿', 'matrix': '矩阵',
+    'measurable': '可测量的', 'mechanics': '力学', 'membrane': '膜', 'metabolism': '新陈代谢', 'meteor': '流星', 'methane': '甲烷',
+    'microbe': '微生物', 'microchip': '微芯片', 'microscope': '显微镜', 'microwave': '微波', 'migration': '迁移', 'millimeter': '毫米',
+    'mineral': '矿物', 'mitigate': '减轻', 'modular': '模块化的', 'module': '模块', 'molecular': '分子的', 'momentum': '动量',
+    'monitor': '监控', 'monoxide': '一氧化物', 'nanometer': '纳米', 'nanotechnology': '纳米技术', 'navigate': '导航', 'nebula': '星云',
+    'neural': '神经的', 'neutron': '中子', 'nitrogen': '氮', 'nonlinear': '非线性的', 'nucleus': '核', 'offshore': '离岸的', 'ohm': '欧姆',
+    'opaque': '不透明的', 'optic': '光学的', 'optics': '光学', 'optimize': '优化', 'orbit': '轨道', 'ore': '矿石', 'organism': '有机体',
+    'oscillate': '振荡', 'osmosis': '渗透', 'outcrop': '露头', 'outgassing': '排气', 'overburden': '覆盖层', 'oxidation': '氧化',
+    'ozone': '臭氧', 'paleontology': '古生物学', 'parasite': '寄生虫', 'particle': '粒子', 'pathogen': '病原体', 'pendulum': '钟摆',
+    'penetration': '穿透', 'periodic': '周期的', 'permeability': '渗透性', 'petroleum': '石油', 'photon': '光子', 'photosynthesis': '光合作用',
+    'piezoelectric': '压电的', 'pipeline': '管道', 'pixel': '像素', 'plasma': '等离子体', 'plateau': '高原', 'platform': '平台',
+    'polarization': '偏振', 'polymer': '聚合物', 'porosity': '孔隙度', 'precipitation': '沉淀', 'predator': '捕食者', 'probe': '探测器',
+    'propagation': '传播', 'proton': '质子', 'prototype': '原型', 'pulmonary': '肺部的', 'pulse': '脉冲', 'pump': '泵', 'quantum': '量子',
+    'quarry': '采石场', 'radar': '雷达', 'radial': '径向的', 'radiance': '辐射', 'radioactive': '放射性的', 'radius': '半径',
+    'reactor': '反应堆', 'reagent': '试剂', 'receptor': '受体', 'recurrence': '复发', 'redundant': '冗余的', 'refinery': '炼油厂',
+    'reflection': '反射', 'refraction': '折射', 'regeneration': '再生', 'regulator': '调节器', 'reinforcement': '加固', 'relativity': '相对论',
+    'relay': '中继', 'reliability': '可靠性', 'remnant': '残余', 'renewable': '可再生的', 'reservoir': '水库', 'residue': '残留物',
+    'resilience': '弹性', 'resistor': '电阻器', 'resonance': '共振', 'respiration': '呼吸', 'retina': '视网膜', 'retrieval': '检索',
+    'reverberation': '混响', 'robust': '稳健的', 'rotor': '转子', 'salinity': '盐度', 'sample': '样本', 'saturation': '饱和',
+    'scalar': '标量', 'scanner': '扫描仪', 'scatter': '散射', 'seamount': '海山', 'sediment': '沉积物', 'seismic': '地震的',
+    'semiconductor': '半导体', 'sensor': '传感器', 'sewage': '污水', 'shaft': '轴', 'shale': '页岩', 'silica': '二氧化硅', 'silicon': '硅',
+    'simulate': '模拟', 'sinter': '烧结', 'solar': '太阳的', 'solenoid': '螺线管', 'solvent': '溶剂', 'sonar': '声纳', 'species': '物种',
+    'specimen': '标本', 'spectrometer': '光谱仪', 'spectrum': '光谱', 'spherical': '球形的', 'spindle': '主轴', 'spiral': '螺旋',
+    'spore': '孢子', 'stability': '稳定性', 'stakeholder': '利益相关者', 'stator': '定子', 'statistical': '统计的', 'stereo': '立体声',
+    'stimulus': '刺激', 'strata': '地层', 'stratigraphy': '地层学', 'stratum': '地层', 'subatomic': '亚原子的', 'subduction': '俯冲',
+    'submarine': '潜艇', 'subroutine': '子程序', 'subsistence': '生存', 'substrate': '基底', 'subsystem': '子系统', 'subterranean': '地下的',
+    'sulfide': '硫化物', 'superconductor': '超导体', 'supernatural': '超自然的', 'supersonic': '超音速的', 'surfactant': '表面活性剂',
+    'surgery': '手术', 'surveillance': '监视', 'susceptibility': '敏感性', 'symbiosis': '共生', 'synchronize': '同步', 'synergy': '协同',
+    'synthesis': '合成', 'synthesize': '合成', 'tectonic': '构造的', 'telecommunications': '电信', 'telescope': '望远镜', 'tensile': '拉伸的',
+    'terrain': '地形', 'terrestrial': '陆地的', 'thermal': '热的', 'thermometer': '温度计', 'thermostat': '恒温器', 'threshold': '阈值',
+    'topography': '地形', 'torque': '扭矩', 'torsion': '扭转', 'toxin': '毒素', 'trajectory': '轨迹', 'transceiver': '收发器',
+    'transducer': '换能器', 'transformer': '变压器', 'transistor': '晶体管', 'transmission': '传输', 'transmitter': '发射器',
+    'transverse': '横向的', 'trench': '沟渠', 'turbine': '涡轮机', 'turbulence': '湍流', 'ultrasonic': '超声的', 'ultraviolet': '紫外线的',
+    'unconformity': '不整合', 'underground': '地下的', 'underlying': '潜在的', 'undersaturated': '未饱和的', 'upstream': '上游的',
+    'vacuum': '真空', 'valve': '阀门', 'vapor': '蒸汽', 'vector': '向量', 'velocity': '速度', 'ventilation': '通风', 'vibration': '振动',
+    'virus': '病毒', 'viscosity': '粘度', 'volatile': '挥发性的', 'voltage': '电压', 'vortex': '漩涡', 'wavelength': '波长',
+    'wearable': '可穿戴的', 'weathering': '风化', 'windshield': '挡风玻璃', 'wireless': '无线的', 'yield': '产量', 'zeolite': '沸石',
+    'zirconium': '锆', 'abbreviation': '缩写', 'abiding': '持久的', 'abnormal': '异常的', 'abolish': '废除', 'abortion': '堕胎',
+    'abrasive': '磨蚀的', 'abrupt': '突然的', 'absent': '缺席的', 'absolute': '绝对的', 'absorbing': '吸引人的', 'abstain': '戒除',
+    'abundance': '丰富', 'abusive': '滥用的', 'academy': '学院', 'accelerator': '加速器', 'accent': '口音', 'acceptance': '接受',
+    'accessible': '可及的', 'acclaim': '赞誉', 'accommodate': '容纳', 'accomplice': '同伙', 'accord': '一致', 'accountability': '责任',
+    'accountant': '会计', 'accumulation': '积累', 'acid': '酸的', 'acquaintance': '熟人', 'acquiesce': '默许', 'acre': '英亩',
+    'activate': '激活', 'activist': '活动家', 'ad': '广告', 'adaptation': '适应', 'addict': '上瘾者', 'addiction': '上瘾',
+    'address': '地址', 'adept': '熟练的', 'adjacent': '相邻的', 'adjective': '形容词', 'adjoin': '毗邻', 'administer': '管理',
+    'administrative': '行政的', 'administrator': '管理员', 'admiral': '海军上将', 'admiration': '钦佩', 'adolescent': '青少年',
+    'adoption': '收养', 'adrenal': '肾上腺的', 'adult': '成人', 'adultery': '通奸', 'advancement': '进步', 'adversary': '对手',
+    'adverse': '不利的', 'advocate': '倡导者', 'aerial': '空中的', 'affectionate': '深情的', 'affiliate': '附属', 'affirm': '肯定',
+    'affliction': '苦难', 'affluent': '富裕的', 'aftermath': '后果', 'aggravate': '加重', 'aggregate': '总计', 'aggression': '侵略',
+    'agile': '敏捷的', 'agitate': '搅动', 'agnostic': '不可知论者', 'agreement': '协议', 'agriculture': '农业', 'ailing': '生病的',
+    'ailment': '小病', 'airborne': '空运的', 'aircraft': '飞机', 'airline': '航空公司', 'aisle': '过道', 'akin': '类似的',
+    'album': '专辑', 'alchemy': '炼金术', 'ale': '麦芽酒', 'algebra': '代数', 'alias': '别名', 'alibi': '不在场证明', 'alight': '下来',
+    'alignment': '对齐', 'alimony': '赡养费', 'allegation': '指控', 'allege': '断言', 'allegiance': '忠诚', 'allegory': '寓言',
+    'allergic': '过敏的', 'alley': '小巷', 'allocate': '分配', 'allot': '分配', 'allowance': '津贴', 'alloy': '合金', 'allude': '暗指',
+    'allure': '诱惑', 'almond': '杏仁', 'altar': '祭坛', 'alteration': '改变', 'altercation': '口角', 'altitude': '海拔',
+    'aluminum': '铝', 'amass': '积聚', 'amateur': '业余的', 'ambassador': '大使', 'amber': '琥珀', 'ambiguous': '模棱两可的',
+    'ambulance': '救护车', 'amenable': '顺从的', 'amend': '修正', 'amendment': '修正案', 'amethyst': '紫水晶', 'ammonia': '氨',
+    'ammunition': '弹药', 'amnesty': '大赦', 'ample': '充足的', 'amplifier': '放大器', 'amuse': '逗乐', 'analogy': '类比',
+    'analyst': '分析师', 'anarchist': '无政府主义者', 'anatomy': '解剖', 'ancestral': '祖先的', 'anchovy': '凤尾鱼', 'anecdote': '轶事',
+    'anew': '重新', 'angel': '天使', 'animation': '动画', 'ankle': '脚踝', 'annex': '附件', 'annotate': '注释', 'annuity': '年金',
+    'anomaly': '异常', 'anonymous': '匿名的', 'antagonize': '敌对', 'antenna': '天线', 'anthology': '选集', 'antibiotic': '抗生素',
+    'antidote': '解药', 'antique': '古董', 'antler': '鹿角', 'anvil': '铁砧', 'anybody': '任何人', 'anytime': '任何时候',
+    'apartheid': '种族隔离', 'apex': '顶点', 'apostle': '使徒', 'apparatus': '装置', 'apparel': '服装', 'appendix': '附录',
+    'applaud': '鼓掌', 'applause': '掌声', 'appliance': '电器', 'appraisal': '评估', 'apprehend': '逮捕', 'apprentice': '学徒',
+    'apprise': '通知', 'approval': '批准', 'aptitude': '才能', 'aquarium': '水族馆', 'aquatic': '水生的', 'aquifer': '含水层',
+    'arable': '可耕种的', 'arbitrary': '任意的', 'arbitrate': '仲裁', 'arcade': '拱廊', 'arch': '拱门', 'archaeology': '考古学',
+    'archbishop': '大主教', 'archive': '档案', 'Arctic': '北极', 'ardent': '热心的', 'arena': '竞技场', 'arguably': '可以说',
+    'aristocrat': '贵族', 'arithmetic': '算术', 'armchair': '扶手椅', 'armor': '盔甲', 'arms': '武器', 'aromatic': '芳香的',
+    'arrangement': '安排', 'array': '阵列', 'arrogant': '傲慢的', 'arson': '纵火', 'arthritis': '关节炎', 'articulate': '清晰地表达',
+    'artifact': '人工制品', 'artisan': '工匠', 'ascend': '上升', 'ascertain': '查明', 'ascribe': '归因于', 'ashore': '上岸',
+    'asparagus': '芦笋', 'ass': '驴', 'assassin': '刺客', 'assassination': '暗杀', 'assault': '攻击', 'assemblage': '集合',
+    'assembly': '集会', 'assert': '断言', 'assess': '评估', 'assessment': '评估', 'asset': '资产', 'assignment': '任务',
+    'assimilate': '同化', 'assistance': '帮助', 'associate': '关联', 'association': '协会', 'assortment': '分类', 'assumption': '假设',
+    'asthma': '哮喘', 'astonish': '使惊讶', 'astound': '使震惊', 'astrology': '占星术', 'astronaut': '宇航员', 'astronomy': '天文学',
+    'asylum': '庇护', 'asymmetric': '不对称的', 'atheist': '无神论者', 'athlete': '运动员', 'athletic': '运动的', 'atlas': '地图集',
+    'atrocity': '暴行', 'attachment': '附件', 'attic': '阁楼', 'attorney': '律师', 'attributable': '可归因的', 'audible': '听得见的',
+    'audit': '审计', 'auditor': '审计员', 'auditorium': '礼堂', 'augment': '增加', 'aunt': '阿姨', 'austerity': '紧缩',
+    'authenticate': '认证', 'authoritarian': '威权的', 'authorize': '授权', 'autobiography': '自传', 'autocracy': '专制',
+    'automate': '自动化', 'autonomous': '自治的', 'autopsy': '尸检', 'available': '可用的', 'avalanche': '雪崩', 'avenue': '大道',
+    'average': '平均', 'aviation': '航空', 'avid': '热衷的', 'await': '等待', 'awaken': '唤醒', 'award': '奖项', 'awareness': '意识',
+    'backbone': '骨干', 'backdrop': '背景', 'backlog': '积压', 'bacon': '培根', 'bacterium': '细菌', 'badge': '徽章', 'baffle': '使困惑',
+    'baggage': '行李', 'bail': '保释', 'bait': '诱饵', 'bakery': '面包店', 'balcony': '阳台', 'bald': '秃头的', 'bale': '包',
+    'ballad': '歌谣', 'ballet': '芭蕾', 'balloon': '气球', 'ballot': '选票', 'bamboo': '竹子', 'banana': '香蕉', 'bandage': '绷带',
+    'bandit': '强盗', 'banish': '放逐', 'banker': '银行家', 'bankruptcy': '破产', 'banner': '横幅', 'banquet': '宴会', 'baptism': '洗礼',
+    'barbaric': '野蛮的', 'barbecue': '烧烤', 'barber': '理发师', 'barely': '几乎不', 'bargain': '讨价还价', 'barge': '驳船',
+    'bark': '树皮', 'barn': '谷仓', 'baron': '男爵', 'barracks': '兵营', 'barren': '贫瘠的', 'barricade': '路障', 'basalt': '玄武岩',
+    'baseball': '棒球', 'basement': '地下室', 'basin': '盆地', 'basket': '篮子', 'basketball': '篮球', 'bastard': '混蛋',
+    'batch': '一批', 'bath': '洗澡', 'bathe': '洗澡', 'bathroom': '浴室', 'batter': '面糊', 'battlefield': '战场', 'battleship': '战舰',
+    'beacon': '灯塔', 'bead': '珠子', 'beak': '鸟喙', 'beam': '光束', 'bean': '豆', 'beard': '胡子', 'bearer': '持有者',
+    'beating': '击打', 'bedroom': '卧室', 'bee': '蜜蜂', 'beef': '牛肉', 'beetle': '甲虫', 'beforehand': '事先', 'beggar': '乞丐',
+    'behalf': '代表', 'behave': '表现', 'behavioral': '行为的', 'beige': '米色的', 'belie': '掩盖', 'believer': '信徒', 'bell': '铃',
+    'bellow': '吼叫', 'belly': '肚子', 'belongings': '财物', 'belt': '腰带', 'benchmark': '基准', 'benevolent': '仁慈的',
+    'berth': '泊位', 'besiege': '包围', 'bestow': '授予', 'beverage': '饮料', 'beware': '当心', 'bewilder': '使迷惑', 'bias': '偏见',
+    'bicycle': '自行车', 'bid': '投标', 'bikini': '比基尼', 'bilateral': '双边的', 'bilingual': '双语的', 'billboard': '广告牌',
+    'billionaire': '亿万富翁', 'bin': '箱子', 'biography': '传记', 'biological': '生物的', 'biopsy': '活检', 'biotechnology': '生物技术',
+    'birth': '出生', 'birthday': '生日', 'biscuit': '饼干', 'bishop': '主教', 'bizarre': '奇异的', 'blackberry': '黑莓',
+    'blackboard': '黑板', 'bladder': '膀胱', 'blade': '刀片', 'blanket': '毯子', 'blasphemy': '亵渎', 'blast': '爆炸', 'blaze': '火焰',
+    'bleach': '漂白', 'blend': '混合', 'blessing': '祝福', 'blindness': '失明', 'bliss': '极乐', 'blister': '水泡', 'blizzard': '暴风雪',
+    'blob': '斑点', 'blockade': '封锁', 'blog': '博客', 'blond': '金发的', 'bloodshed': '流血', 'bloom': '开花', 'blossom': '开花',
+    'blouse': '女衬衫', 'blueprint': '蓝图', 'bluff': '虚张声势', 'blunder': '大错', 'blunt': '钝的', 'blur': '模糊', 'blush': '脸红',
+    'boarder': '寄宿者', 'boarding': '登机', 'boast': '夸耀', 'boiler': '锅炉', 'bolster': '支持', 'bolt': '螺栓', 'bombard': '轰炸',
+    'bondage': '束缚', 'bonfire': '篝火', 'bonus': '奖金', 'bookcase': '书柜', 'booklet': '小册子', 'bookmark': '书签',
+    'boom': '繁荣', 'boost': '促进', 'boot': '靴子', 'booth': '摊位', 'borderline': '边界线', 'boredom': '无聊', 'borough': '区',
+    'bosom': '胸部', 'botany': '植物学', 'bothersome': '麻烦的', 'bottle': '瓶子', 'bottomless': '无底的', 'boulder': '巨石',
+    'boulevard': '林荫大道', 'bounce': '弹跳', 'boundary': '边界', 'bounty': '赏金', 'bouquet': '花束', 'bourbon': '波本威士忌',
+    'bout': '回合', 'boutique': '精品店', 'bow': '弓', 'bowel': '肠', 'bowl': '碗', 'boxer': '拳击手', 'boycott': '抵制',
+    'brace': '支架', 'bracelet': '手镯', 'bracket': '括号', 'brag': '吹嘘', 'braid': '辫子', 'brainstorm': '头脑风暴',
+    'brake': '刹车', 'bran': '麸皮', 'brandy': '白兰地', 'brass': '黄铜', 'bravery': '勇敢', 'brawl': '斗殴', 'breach': '违反',
+    'breakdown': '崩溃', 'breakfast': '早餐', 'breakthrough': '突破', 'breast': '乳房', 'breath': '呼吸', 'breathe': '呼吸',
+    'breed': '繁殖', 'breeze': '微风', 'brew': '酿造', 'brewery': '啤酒厂', 'bribe': '贿赂', 'brick': '砖', 'bride': '新娘',
+    'bridegroom': '新郎', 'bridge': '桥', 'briefcase': '公文包', 'brigade': '旅', 'brink': '边缘', 'brisk': '轻快的',
+    'brochure': '小册子', 'broil': '烤', 'broker': '经纪人', 'bronze': '青铜', 'brooch': '胸针', 'broth': '肉汤',
+    'brotherhood': '兄弟情谊', 'brow': '眉毛', 'brownie': '布朗尼', 'browse': '浏览', 'bruise': '瘀伤', 'brunch': '早午餐',
+    'brutal': '残忍的', 'bubble': '气泡', 'buck': '美元', 'bucket': '桶', 'buckle': '扣子', 'Buddhist': '佛教徒', 'buddy': '伙伴',
+    'buffalo': '水牛', 'buffet': '自助餐', 'buggy': '婴儿车', 'bulb': '灯泡', 'bulge': '凸起', 'bulk': '体积', 'bull': '公牛',
+    'bulldozer': '推土机', 'bullet': '子弹', 'bulletin': '公告', 'bullion': '金条', 'bully': '欺负', 'bumper': '保险杠',
+    'bun': '小圆面包', 'bunch': '束', 'bundle': '捆', 'bungalow': '平房', 'bunk': '铺位', 'buoy': '浮标', 'buoyancy': '浮力',
+    'burden': '负担', 'bureau': '局', 'bureaucracy': '官僚', 'burglar': '窃贼', 'burial': '埋葬', 'burly': '魁梧的',
+    'burner': '燃烧器', 'burrow': '洞穴', 'bust': '半身像', 'bustle': '喧闹', 'butler': '男管家', 'butt': '烟蒂',
+    'butterfly': '蝴蝶', 'buttocks': '臀部', 'buzz': '嗡嗡声', 'bygone': '过去的', 'bypass': '绕过', 'byproduct': '副产品',
+    'bystander': '旁观者', 'cab': '出租车', 'cabbage': '卷心菜', 'cabin': '小屋', 'cabinet': '柜子', 'cable': '电缆',
+    'cactus': '仙人掌', 'cafe': '咖啡馆', 'cafeteria': '自助餐厅', 'caffeine': '咖啡因', 'cage': '笼子', 'cake': '蛋糕',
+    'calamity': '灾难', 'calcium': '钙', 'calculus': '微积分', 'calendar': '日历', 'calf': '小牛', 'caliber': '口径',
+    'calligraphy': '书法', 'calorie': '卡路里', 'camaraderie': '同志情谊', 'camel': '骆驼', 'camera': '相机', 'camouflage': '伪装',
+    'campaign': '活动', 'campus': '校园', 'canal': '运河', 'canary': '金丝雀', 'candle': '蜡烛', 'candy': '糖果', 'cane': '手杖',
+    'cannon': '大炮', 'canoe': '独木舟', 'canopy': '天蓬', 'canteen': '食堂', 'canvas': '帆布', 'canyon': '峡谷',
+    'capability': '能力', 'capacitor': '电容器', 'cape': '海角', 'capitalism': '资本主义', 'capitalist': '资本家',
+    'capitol': '国会大厦', 'capsule': '胶囊', 'caption': '标题', 'captive': '俘虏', 'captivity': '囚禁', 'caravan': '大篷车',
+    'carbohydrate': '碳水化合物', 'carbon': '碳', 'carcass': '尸体', 'cardiac': '心脏的', 'cardboard': '纸板', 'cardinal': '基本的',
+    'carefree': '无忧无虑的', 'caress': '爱抚', 'caretaker': '看管人', 'cargo': '货物', 'carnival': '狂欢节', 'carnivore': '食肉动物',
+    'carpenter': '木匠', 'carpet': '地毯', 'carrier': '载体', 'carrot': '胡萝卜', 'cart': '手推车', 'cartel': '卡特尔',
+    'cartilage': '软骨', 'carton': '纸箱', 'cartoon': '卡通', 'cartridge': '墨盒', 'cascade': '瀑布', 'cashier': '收银员',
+    'cassette': '磁带', 'cast': '投掷', 'castle': '城堡', 'casualty': '伤亡', 'catalog': '目录', 'catastrophe': '灾难',
+    'catchy': '朗朗上口的', 'categorize': '分类', 'cater': '迎合', 'caterpillar': '毛毛虫', 'cathedral': '大教堂',
+    'Catholic': '天主教徒', 'cattle': '牛', 'cauliflower': '花椰菜', 'causal': '因果的', 'caution': '谨慎', 'cautious': '谨慎的',
+    'cavalry': '骑兵', 'cavern': '大洞穴', 'cavity': '腔', 'cease': '停止', 'cedar': '雪松', 'ceiling': '天花板',
+    'celebrity': '名人', 'celery': '芹菜', 'cellar': '地窖', 'cellist': '大提琴手', 'cello': '大提琴', 'cellphone': '手机',
+    'cement': '水泥', 'cemetery': '公墓', 'censor': '审查', 'census': '人口普查', 'centennial': '百年纪念', 'centigrade': '摄氏的',
+    'centimeter': '厘米', 'cereal': '谷物', 'ceremonial': '仪式的', 'certainty': '确定性', 'certification': '认证',
+    'certify': '认证', 'cervical': '颈部的', 'chalk': '粉笔', 'champagne': '香槟', 'chancellor': '总理', 'chant': '咏唱',
+    'chaos': '混乱', 'chapel': '小教堂', 'chaplain': '牧师', 'charcoal': '木炭', 'charger': '充电器', 'chariot': '战车',
+    'charisma': '魅力', 'charter': '宪章', 'chassis': '底盘', 'chatter': '闲聊', 'chauffeur': '司机', 'cheek': '脸颊',
+    'cheer': '欢呼', 'cheese': '奶酪', 'chef': '厨师', 'chemist': '化学家', 'chemistry': '化学', 'cherish': '珍惜',
+    'cherry': '樱桃', 'chess': '国际象棋', 'chest': '胸部', 'chestnut': '栗子', 'chevron': 'V形标志', 'chew': '咀嚼',
+    'chick': '小鸡', 'chicken': '鸡', 'chide': '责备', 'chieftain': '酋长', 'childbirth': '分娩', 'childhood': '童年',
+    'childish': '幼稚的', 'children': '孩子们', 'chili': '辣椒', 'chill': '寒冷', 'chime': '钟声', 'chimney': '烟囱',
+    'chimpanzee': '黑猩猩', 'chin': '下巴', 'chip': '芯片', 'chlorine': '氯', 'chocolate': '巧克力', 'choir': '唱诗班',
+    'choke': '窒息', 'cholesterol': '胆固醇', 'chop': '砍', 'chopper': '直升机', 'chord': '和弦', 'chorus': '合唱',
+    'christening': '洗礼', 'Christmas': '圣诞节', 'chronic': '慢性的', 'chronicle': '编年史', 'chuckle': '轻笑', 'chunk': '大块',
+    'church': '教堂', 'cider': '苹果酒', 'cigar': '雪茄', 'cigarette': '香烟', 'cinder': '煤渣', 'cartilage': '软骨',
+    'cinema': '电影院', 'cinnamon': '肉桂', 'circa': '大约', 'circle': '圆圈', 'circular': '圆形的', 'circulate': '循环',
+    'circulation': '循环', 'circumference': '圆周', 'circus': '马戏团', 'cistern': '蓄水池', 'citation': '引用',
+    'citizenship': '公民身份', 'citrus': '柑橘', 'civic': '市民的', 'civilian': '平民', 'civilization': '文明', 'claimant': '索赔人',
+    'clam': '蛤', 'clamp': '夹子', 'clan': '家族', 'clap': '拍手', 'clarify': '澄清', 'clarity': '清晰', 'clash': '冲突',
+    'clasp': '扣子', 'classify': '分类', 'classmate': '同学', 'classroom': '教室', 'clatter': '哗啦声', 'clause': '条款',
+    'claw': '爪子', 'clay': '黏土', 'cleanliness': '清洁', 'clearance': '清除', 'clearing': '空地', 'cleavage': '裂缝',
+    'clergy': '神职人员', 'clerical': '文书的', 'clerk': '职员', 'click': '点击', 'client': '客户', 'cliff': '悬崖',
+    'climax': '高潮', 'clinch': '扭住', 'cling': '依附', 'clinic': '诊所', 'clinical': '临床的', 'clip': '剪辑',
+    'clique': '小团体', 'cloak': '斗篷', 'clockwise': '顺时针的', 'clone': '克隆', 'closure': '关闭', 'clot': '凝块',
+    'cloth': '布', 'clothe': '给…穿衣', 'clothes': '衣服', 'clothing': '服装', 'cloud': '云', 'clown': '小丑', 'club': '俱乐部',
+    'clue': '线索', 'clumsy': '笨拙的', 'cluster': '集群', 'clutch': '离合器', 'coach': '教练', 'coal': '煤', 'coalition': '联盟',
+    'coarse': '粗糙的', 'coastline': '海岸线', 'cobalt': '钴', 'cocaine': '可卡因', 'cock': '公鸡', 'cockpit': '驾驶舱',
+    'cocktail': '鸡尾酒', 'coconut': '椰子', 'cod': '鳕鱼', 'coerce': '强制', 'coexist': '共存', 'coffin': '棺材',
+    'cognitive': '认知的', 'coherent': '连贯的', 'coil': '线圈', 'coincide': '巧合', 'coincidence': '巧合', 'cold': '冷的',
+    'collaborate': '合作', 'collaboration': '合作', 'collage': '拼贴', 'collagen': '胶原蛋白', 'collar': '衣领',
+    'collateral': '抵押品', 'colleague': '同事', 'collectible': '可收藏的', 'collection': '收藏', 'collective': '集体的',
+    'collector': '收藏家', 'college': '学院', 'collide': '碰撞', 'collision': '碰撞', 'colonel': '上校', 'colonial': '殖民的',
+    'colony': '殖民地', 'colossal': '巨大的', 'column': '专栏', 'columnist': '专栏作家', 'coma': '昏迷', 'comb': '梳子',
+    'combat': '战斗', 'combatant': '战士', 'combination': '组合', 'comedy': '喜剧', 'comet': '彗星', 'comic': '喜剧的',
+    'commander': '指挥官', 'commandment': '诫命', 'commemorate': '纪念', 'commence': '开始', 'commend': '称赞',
+    'commensurate': '相称的', 'commentator': '评论员', 'commerce': '商业', 'commercial': '商业的', 'commission': '佣金',
+    'commissioner': '专员', 'commitment': '承诺', 'commodity': '商品', 'commodore': '海军准将', 'commonplace': '平凡的',
+    'commonwealth': '联邦', 'communal': '公共的', 'commune': '公社', 'communicative': '爱说话的', 'communion': '圣餐',
+    'communism': '共产主义', 'communist': '共产主义者', 'commute': '通勤', 'commuter': '通勤者', 'compact': '紧凑的',
+    'companion': '同伴', 'companionship': '友谊', 'comparable': '可比较的', 'comparative': '比较的', 'compartment': '隔间',
+    'compass': '指南针', 'compassion': '同情', 'compatible': '兼容的', 'compel': '强迫', 'compensate': '补偿',
+    'compensation': '赔偿', 'competence': '能力', 'competent': '有能力的', 'compile': '编译', 'complacent': '自满的',
+    'complement': '补充', 'complexion': '肤色', 'compliance': '合规', 'compliment': '赞美', 'comply': '遵守',
+    'composer': '作曲家', 'composite': '复合的', 'compound': '复合物', 'comprehend': '理解', 'comprehension': '理解',
+    'compression': '压缩', 'compulsory': '强制性的', 'comrade': '同志', 'conceal': '隐藏', 'concede': '承认',
+    'conceit': '自负', 'conceive': '设想', 'conception': '概念', 'conceptual': '概念的', 'concise': '简洁的',
+    'conclusive': '决定性的', 'concord': '和谐', 'concurrent': '同时发生的', 'concussion': '脑震荡', 'condemnation': '谴责',
+    'condense': '浓缩', 'condiment': '调味品', 'condo': '公寓', 'condolence': '哀悼', 'condone': '宽恕', 'conductive': '传导的',
+    'cone': '锥体', 'confection': '甜食', 'confederation': '联邦', 'confer': '商讨', 'confess': '坦白', 'confession': '忏悔',
+    'confetti': '五彩纸屑', 'confidant': '知己', 'confide': '吐露', 'confidential': '机密的',
+    'confirmation': '确认', 'confiscate': '没收', 'conform': '遵从', 'confront': '面对', 'confrontation': '对抗',
+    'Confucius': '孔子', 'congested': '拥挤的', 'congratulate': '祝贺', 'congregation': '会众', 'congressional': '国会的',
+    'conjecture': '猜测', 'conjure': '变魔术', 'conqueror': '征服者', 'conscience': '良心', 'conscientious': '尽责的',
+    'conscription': '征兵', 'consecutive': '连续的', 'consensus': '共识', 'consent': '同意', 'conserve': '节约',
+    'consideration': '考虑', 'consign': '托运', 'consignment': '托运', 'consistency': '一致性', 'consolation': '安慰',
+    'console': '安慰', 'consolidate': '巩固', 'consonant': '辅音', 'conspicuous': '显眼的', 'conspiracy': '阴谋',
+    'conspirator': '共谋者', 'constable': '警察', 'constituency': '选区', 'constituent': '成分', 'constitution': '宪法',
+    'constitutional': '宪法的', 'constrain': '约束', 'constraint': '约束', 'constrict': '收缩', 'consul': '领事',
+    'consulate': '领事馆', 'consultant': '顾问', 'consultation': '咨询', 'contagious': '传染性的', 'contemplate': '沉思',
+    'contempt': '蔑视', 'contend': '竞争', 'contender': '竞争者', 'contented': '满足的', 'contention': '争论',
+    'contestant': '参赛者', 'contingency': '意外', 'contingent': '代表团', 'continuation': '继续', 'continuity': '连续性',
+    'contour': '轮廓', 'contraband': '违禁品', 'contraception': '避孕', 'contraction': '收缩', 'contractor': '承包商',
+    'contradict': '矛盾', 'contradiction': '矛盾', 'contrary': '相反的', 'contributor': '贡献者', 'contrive': '策划',
+    'controversy': '争议', 'convene': '召集', 'convenience': '便利', 'convent': '女修道院', 'converge': '汇聚',
+    'conversational': '会话的', 'conversion': '转换', 'convex': '凸面的', 'convict': '囚犯', 'conviction': '信念',
+    'convoy': '护航', 'cookie': '饼干', 'cooky': '饼干', 'cooler': '冷却器', 'coop': '笼子', 'coordinate': '坐标',
+    'coordination': '协调', 'coordinator': '协调员', 'copyright': '版权', 'coral': '珊瑚', 'cord': '绳子', 'cordial': '热诚的',
+    'cordon': '警戒线', 'cork': '软木塞', 'corn': '玉米', 'cornea': '角膜', 'cornerstone': '基石', 'cornet': '短号',
+    'coronation': '加冕', 'coroner': '验尸官', 'corp': '公司', 'corporation': '公司', 'corpse': '尸体', 'corpus': '语料库',
+    'correction': '更正', 'corrective': '纠正的', 'correlation': '相关性', 'correspondence': '通信', 'correspondent': '记者',
+    'corridor': '走廊', 'corrode': '腐蚀', 'corrupt': '腐败的', 'corruption': '腐败', 'corset': '紧身胸衣',
+    'cosmetic': '化妆品', 'cosmic': '宇宙的', 'cosmopolitan': '世界性的', 'costume': '服装', 'cottage': '小屋',
+    'couch': '长沙发', 'councilor': '议员', 'counsel': '咨询', 'counselor': '顾问', 'counterfeit': '伪造的',
+    'counterpart': '对应的人', 'countess': '伯爵夫人', 'countryside': '乡村', 'county': '县', 'coup': '政变',
+    'coupon': '优惠券', 'courageous': '勇敢的', 'courier': '信使', 'courtesy': '礼貌', 'courtier': '朝臣',
+    'courtroom': '法庭', 'courtship': '求爱', 'courtyard': '庭院', 'cousin': '表亲', 'covenant': '盟约', 'coverage': '覆盖',
+    'coward': '懦夫', 'cowardice': '懦弱', 'cowboy': '牛仔', 'cozy': '舒适的', 'crab': '螃蟹', 'cradle': '摇篮',
+    'craftsman': '工匠', 'craftsmanship': '工艺', 'cramp': '抽筋', 'crane': '起重机', 'crank': '曲柄', 'crater': '火山口',
+    'cravat': '领巾', 'crave': '渴望', 'crawl': '爬行', 'crayon': '蜡笔', 'craze': '狂热', 'crazy': '疯狂的',
+    'creak': '吱吱响', 'cream': '奶油', 'crease': '折痕', 'credentials': '证书', 'credibility': '可信度', 'credible': '可信的',
+    'creditor': '债权人', 'creed': '信条', 'creek': '小溪', 'cremate': '火化', 'crest': '冠', 'crevice': '裂缝',
+    'crib': '婴儿床', 'cricket': '板球', 'crimson': '深红色', 'cripple': '使残疾', 'crisp': '脆的', 'criterion': '标准',
+    'critique': '评论', 'crocodile': '鳄鱼', 'crook': '弯曲', 'crooked': '弯曲的', 'croquet': '槌球', 'crossing': '十字路口',
+    'crouch': '蹲下', 'crow': '乌鸦', 'crucible': '坩埚', 'crucifix': '十字架', 'crude': '粗糙的', 'cruelty': '残忍',
+    'cruise': '巡航', 'crumb': '面包屑', 'crumble': '崩塌', 'crumple': '压皱', 'crunch': '咬碎', 'crusade': '十字军',
+    'crust': '地壳', 'crutch': '拐杖', 'crypt': '地穴', 'cryptic': '神秘的', 'cub': '幼兽', 'cube': '立方体',
+    'cucumber': '黄瓜', 'cuddle': '拥抱', 'cuff': '袖口', 'cuisine': '烹饪', 'culinary': '烹饪的', 'culminate': '达到顶点',
+    'culprit': '罪犯', 'cult': '崇拜', 'cultivate': '培养', 'cultivation': '培养', 'cumulative': '累积的', 'cunning': '狡猾的',
+    'cupboard': '碗柜', 'curate': '策展人', 'curator': '馆长', 'curb': '抑制', 'curd': '凝乳', 'cure': '治愈',
+    'curfew': '宵禁', 'curiosity': '好奇心', 'curly': '卷曲的', 'currency': '货币', 'curriculum': '课程', 'curry': '咖喱',
+    'cursed': '被诅咒的', 'cursory': '粗略的', 'curtail': '缩减', 'curtain': '窗帘', 'custard': '蛋奶冻', 'custody': '监护',
+    'customary': '习惯的', 'customs': '海关', 'cutback': '削减', 'cute': '可爱的', 'cutlery': '餐具', 'cynical': '愤世嫉俗的',
+    'cynicism': '犬儒主义', 'cyst': '囊肿', 'czar': '沙皇', 'dabble': '涉猎', 'dagger': '匕首', 'dainty': '精致的',
+    'dairy': '乳制品', 'daisy': '雏菊', 'dale': '山谷', 'dam': '大坝', 'damn': '该死', 'dampen': '使潮湿',
+    'dandelion': '蒲公英', 'dandruff': '头皮屑', 'danger': '危险', 'dangle': '摇晃', 'darken': '变暗', 'darling': '亲爱的',
+    'darn': '织补', 'dart': '飞镖', 'dashboard': '仪表盘', 'database': '数据库', 'daylight': '日光', 'daytime': '白天',
+    'daze': '恍惚', 'deacon': '执事', 'deadlock': '僵局', 'deadly': '致命的', 'deaf': '聋的', 'deafen': '震聋',
+    'dealer': '交易商', 'dear': '亲爱的', 'dearly': '非常', 'deary': '亲爱的', 'debase': '贬低', 'debris': '碎片',
+    'debunk': '揭穿', 'debut': '首次亮相', 'decadence': '颓废', 'decay': '腐烂', 'deceit': '欺骗', 'deceitful': '欺骗的',
+    'deceive': '欺骗', 'decelerate': '减速', 'decent': '体面的', 'deception': '欺骗', 'deceptive': '欺骗的', 'decibel': '分贝',
+    'decipher': '解读', 'deck': '甲板', 'declaration': '声明', 'decline': '下降', 'decode': '解码', 'decompose': '分解',
+    'decor': '装饰', 'decorate': '装饰', 'decoration': '装饰', 'decorative': '装饰性的', 'decorum': '礼仪', 'decree': '法令',
+    'decrement': '减少', 'dedicate': '奉献', 'dedication': '奉献', 'deduce': '推断', 'deduct': '扣除',
+    'deduction': '扣除', 'deed': '契约', 'deepen': '加深', 'deer': '鹿', 'default': '默认', 'defector': '叛逃者',
+    'defendant': '被告', 'defer': '推迟', 'deficiency': '缺乏', 'deficit': '赤字', 'defile': '玷污', 'deflect': '偏转',
+    'deforestation': '砍伐森林', 'deform': '变形', 'deformation': '变形', 'defraud': '诈骗', 'defrost': '解冻',
+    'deft': '灵巧的', 'defunct': '已故的', 'defuse': '化解', 'defy': '违抗', 'degenerate': '退化', 'degradation': '退化',
+    'degrade': '贬低', 'dehydrate': '脱水', 'deity': '神', 'deject': '使沮丧', 'delegate': '代表', 'delegation': '代表团',
+    'delete': '删除', 'deletion': '删除', 'delicacy': '美味', 'delight': '高兴', 'delightful': '令人愉快的',
+    'delimiter': '分隔符', 'delineate': '描绘', 'delinquency': '违法行为', 'delinquent': '违法者', 'delirium': '谵妄',
+    'deliverable': '可交付的', 'delivery': '递送', 'delta': '三角洲', 'deluge': '洪水', 'delusion': '错觉',
+    'demand': '需求', 'demanding': '要求高的', 'demean': '贬低', 'demeanor': '举止', 'demented': '发狂的',
+    'demerit': '缺点', 'demise': '死亡', 'demobilize': '复员', 'democracy': '民主', 'democrat': '民主主义者',
+    'democratic': '民主的', 'demolish': '拆除', 'demon': '恶魔', 'demonic': '恶魔的', 'demonstrable': '可证明的',
+    'demonstration': '示威', 'demoralize': '使士气低落', 'demote': '降级', 'demur': '反对', 'den': '巢穴',
+    'denial': '否认', 'denomination': '面额', 'denominator': '分母', 'denote': '表示', 'denounce': '谴责',
+    'dense': '密集的', 'density': '密度', 'dental': '牙齿的', 'dentist': '牙医', 'denunciation': '谴责',
+    'deodorant': '除臭剂', 'depart': '出发', 'departed': '死去的', 'department': '部门', 'departure': '出发',
+    'dependable': '可靠的', 'dependency': '依赖', 'depict': '描绘', 'depletion': '耗尽', 'deplore': '哀叹',
+    'deployment': '部署', 'depopulate': '减少人口', 'deport': '驱逐出境', 'deportation': '驱逐出境', 'depose': '废黜',
+    'deposit': '存款', 'deposition': '证词', 'depot': '仓库', 'depreciate': '贬值', 'depreciation': '折旧',
+    'depress': '使沮丧', 'deprivation': '剥夺', 'deprive': '剥夺', 'deputy': '副手', 'derail': '出轨',
+    'derelict': '废弃的', 'deride': '嘲笑', 'derivation': '派生', 'derivative': '派生物', 'dermatology': '皮肤科',
+    'derogatory': '贬低的', 'descend': '下降', 'descendant': '后代', 'descent': '下降', 'descriptive': '描述性的',
+    'desecrate': '亵渎', 'desegregate': '废除种族隔离', 'deserted': '荒废的', 'deserter': '逃兵', 'deserve': '值得',
+    'desiccant': '干燥剂', 'designate': '指定', 'designation': '指定', 'desktop': '桌面', 'desolate': '荒凉的',
+    'despair': '绝望', 'desperado': '亡命徒', 'despise': '鄙视', 'despondent': '沮丧的', 'dessert': '甜点',
+    'destabilize': '使不稳定', 'destiny': '命运', 'destitute': '赤贫的', 'detach': '分离', 'detachment': '分离',
+    'detain': '拘留', 'detect': '检测', 'detective': '侦探', 'detention': '拘留', 'deter': '阻止',
+    'detergent': '洗涤剂', 'deteriorate': '恶化', 'determinant': '决定因素', 'deterrent': '威慑', 'detonate': '引爆',
+    'detour': '绕行', 'detract': '贬低', 'detriment': '损害', 'devastate': '破坏', 'devastation': '破坏',
+    'deviation': '偏差', 'device': '设备', 'devil': '魔鬼', 'devious': '弯曲的', 'devise': '设计', 'devoid': '缺乏的',
+    'devote': '致力于', 'devoted': '忠诚的', 'devotion': '奉献', 'devour': '吞噬', 'devout': '虔诚的', 'dew': '露水',
+    'dexterity': '灵巧', 'diabetes': '糖尿病', 'diabetic': '糖尿病的', 'diagnose': '诊断', 'diagnosis': '诊断',
+    'diagonal': '对角线的', 'dialect': '方言', 'dialog': '对话', 'diameter': '直径', 'diamond': '钻石', 'diaper': '尿布',
+    'diary': '日记', 'dictate': '口述', 'dictator': '独裁者', 'diction': '措辞', 'dictionary': '字典', 'diesel': '柴油',
+    'dietary': '饮食的', 'dietitian': '营养师', 'differ': '不同', 'differentiate': '区分', 'diffuse': '扩散',
+    'digestion': '消化', 'digestive': '消化的', 'digit': '数字', 'dignified': '有尊严的', 'dignify': '使有尊严',
+    'dignitary': '显要人物', 'digress': '离题', 'dilapidated': '破旧的', 'dilate': '扩大', 'dilemma': '困境',
+    'diligence': '勤奋', 'diligent': '勤奋的', 'dilute': '稀释', 'dim': '暗淡的', 'dime': '一角硬币', 'dimension': '维度',
+    'diminish': '减少', 'dimple': '酒窝', 'dine': '用餐', 'diner': '用餐者', 'dingy': '肮脏的', 'diocese': '主教区',
+    'dioxide': '二氧化物', 'diploma': '文凭', 'diplomacy': '外交', 'diplomat': '外交官', 'diplomatic': '外交的',
+    'directory': '目录', 'dirge': '挽歌', 'dirt': '污垢', 'disability': '残疾', 'disable': '使残疾', 'disabled': '残疾的',
+    'disadvantage': '劣势', 'disagree': '不同意', 'disagreement': '分歧', 'disappoint': '使失望',
+    'disappointing': '令人失望的', 'disappointment': '失望', 'disapproval': '反对', 'disapprove': '反对',
+    'disarm': '解除武装', 'disarmament': '裁军', 'disarray': '混乱', 'disaster': '灾难', 'disastrous': '灾难性的',
+    'disband': '解散', 'disbelief': '不相信', 'disc': '光盘', 'discard': '丢弃', 'discern': '辨别',
+    'disciple': '门徒', 'disciplinary': '纪律的', 'disclaim': '否认', 'disclose': '公开', 'disclosure': '披露',
+    'disco': '迪斯科', 'discomfort': '不适', 'disconnect': '断开', 'discontent': '不满', 'discontinue': '停止',
+    'discord': '不和', 'discotheque': '迪斯科舞厅', 'discount': '折扣', 'discourage': '劝阻', 'discourse': '演讲',
+    'discredit': '怀疑', 'discreet': '谨慎的', 'discrepancy': '差异', 'discrete': '离散的', 'discretion': '自由裁量权',
+    'discriminate': '歧视', 'discrimination': '歧视', 'discursive': '散漫的', 'disdain': '蔑视', 'diseased': '患病的',
+    'disembark': '下船', 'disenchant': '使醒悟', 'disengage': '脱离', 'disfigure': '毁容', 'disgrace': '耻辱',
+    'disgruntled': '不满的', 'disguise': '伪装', 'disgust': '厌恶', 'disgusting': '令人恶心的', 'dishwasher': '洗碗机',
+    'disillusion': '幻灭', 'disinfect': '消毒', 'disinfectant': '消毒剂', 'disintegrate': '瓦解',
+    'disintegration': '瓦解', 'disinterest': '不感兴趣', 'disk': '磁盘', 'dislike': '不喜欢', 'dislocate': '使脱臼',
+    'dislodge': '驱逐', 'dismal': '阴郁的', 'dismantle': '拆除', 'dismay': '沮丧', 'dismissal': '解雇',
+    'disobedience': '不服从', 'disobey': '不服从', 'disorder': '混乱', 'disorganized': '杂乱无章的', 'disown': '否认',
+    'disparage': '贬低', 'disparate': '不同的', 'disparity': '悬殊', 'dispatch': '派遣', 'dispel': '驱散',
+    'dispensary': '药房', 'dispense': '分配', 'disperse': '分散', 'displace': '取代', 'displacement': '位移',
+    'display': '展示', 'displease': '使不悦', 'disposal': '处理', 'dispose': '处理', 'disposition': '性情',
+    'disproportionate': '不成比例的', 'disprove': '反驳', 'dispute': '争议', 'disqualify': '取消资格',
+    'disregard': '忽视', 'disrepair': '失修', 'disrepute': '坏名声', 'disrespect': '不尊重', 'disrupt': '破坏',
+    'disruption': '破坏', 'dissatisfaction': '不满', 'dissatisfied': '不满的', 'dissect': '解剖',
+    'disseminate': '传播', 'dissent': '异议', 'dissertation': '论文', 'dissident': '持异议者', 'dissolve': '溶解',
+    'dissonance': '不和谐', 'dissuade': '劝阻', 'distal': '远端的', 'distance': '距离', 'distaste': '厌恶',
+    'distemper': '温热', 'distill': '蒸馏', 'distillation': '蒸馏', 'distinctly': '清楚地', 'distort': '扭曲',
+    'distortion': '扭曲', 'distract': '分心', 'distraction': '分心', 'distraught': '心烦意乱的', 'distress': '痛苦',
+    'distribute': '分配', 'distribution': '分配', 'distributor': '分销商', 'distrust': '不信任', 'disturbance': '干扰',
+    'disturbed': '不安的', 'ditch': '沟渠', 'ditto': '同上', 'diuretic': '利尿剂', 'diurnal': '白天的',
+    'dive': '潜水', 'diver': '潜水员', 'diverge': '分歧', 'divergent': '分歧的', 'diverse': '多样的',
+    'diversify': '多样化', 'diversion': '转移', 'diversity': '多样性', 'divert': '转移', 'divide': '分开',
+    'dividend': '股息', 'divine': '神圣的', 'divinity': '神性', 'division': '部门', 'divisive': '分裂的',
+    'divorce': '离婚', 'divulge': '泄露', 'dizziness': '头晕', 'dizzy': '头晕的', 'docile': '温顺的', 'dock': '码头',
+    'doctorate': '博士学位', 'doctrine': '教义', 'documentary': '纪录片', 'documentation': '文件', 'dodge': '躲避',
+    'doe': '母鹿', 'dogged': '顽强的', 'dogma': '教条', 'dogmatic': '教条的', 'dole': '施舍', 'doll': '洋娃娃',
+    'dollar': '美元', 'dolphin': '海豚', 'dome': '圆顶', 'dominance': '支配', 'dominant': '主导的',
+    'dominate': '支配', 'domination': '支配', 'dominion': '统治', 'donation': '捐赠', 'donkey': '驴', 'donor': '捐赠者',
+    'doom': '厄运', 'doorstep': '门口', 'doorway': '门口', 'dope': '毒品', 'dormant': '休眠的', 'dormitory': '宿舍',
+    'dossier': '档案', 'dot': '点', 'dotcom': '互联网公司', 'double': '双倍的', 'doubtful': '怀疑的', 'dough': '面团',
+    'dove': '鸽子', 'downcast': '沮丧的', 'downfall': '垮台', 'downgrade': '降级', 'downpour': '倾盆大雨',
+    'downright': '完全的', 'downside': '缺点', 'downsize': '裁员', 'downstairs': '楼下', 'downtown': '市中心',
+    'downward': '向下的', 'doze': '打盹', 'dozen': '一打', 'draft': '草案', 'drag': '拖', 'dragon': '龙',
+    'drainage': '排水', 'drake': '公鸭', 'drama': '戏剧', 'dramatic': '戏剧性的', 'drank': '喝', 'drapery': '帷幕',
+    'drastic': '激烈的', 'draught': '通风', 'drawback': '缺点', 'drawer': '抽屉', 'dread': '恐惧', 'dreadful': '可怕的',
+    'dreamer': '梦想家', 'dreary': '沉闷的', 'dredge': '疏浚', 'dregs': '渣滓', 'drench': '浸湿', 'dresser': '梳妆台',
+    'dressing': '敷料', 'drew': '画', 'dried': '干的', 'drift': '漂流', 'drill': '钻头', 'drip': '滴',
+    'drizzle': '毛毛雨', 'droop': '下垂', 'drought': '干旱', 'drove': '开车', 'drown': '溺死', 'drowsy': '困倦的',
+    'drugstore': '药店', 'drum': '鼓', 'drummer': '鼓手', 'drunk': '醉的', 'dryer': '烘干机', 'dualism': '二元论',
+    'dubious': '可疑的', 'duchess': '公爵夫人', 'duchy': '公爵领地', 'duck': '鸭子', 'duct': '管道', 'dude': '家伙',
+    'duel': '决斗', 'duet': '二重奏', 'dugout': '独木舟', 'dull': '枯燥的', 'dumb': '哑的', 'dummy': '假人',
+    'dungeon': '地牢', 'duplex': '复式的', 'duplicate': '复制品', 'durability': '耐用性', 'duration': '持续时间',
+    'dusk': '黄昏', 'dwarf': '侏儒', 'dwell': '居住', 'dweller': '居民', 'dwelling': '住所', 'dwindle': '缩小',
+    'dye': '染料', 'dying': '垂死的', 'dynamic': '动态的', 'dynamite': '炸药', 'dynasty': '王朝',
+    'eagerly': '渴望地', 'eagle': '鹰', 'earl': '伯爵', 'earnest': '认真的', 'earnings': '收入', 'earplug': '耳塞',
+    'earthen': '土制的', 'earthquake': '地震', 'ease': '轻松', 'Easter': '复活节', 'ebb': '退潮', 'ebony': '乌木',
+    'eccentric': '古怪的', 'eccentricity': '古怪', 'ecclesiastical': '教会的', 'echelon': '梯队', 'echo': '回声',
+    'ecology': '生态学', 'e-commerce': '电子商务', 'economic': '经济的', 'economical': '节约的', 'economics': '经济学',
+    'economist': '经济学家', 'economize': '节约', 'ecstasy': '狂喜', 'ecstatic': '狂喜的', 'eddy': '漩涡',
+    'edible': '可食用的', 'edict': '法令', 'edifice': '大厦', 'editorial': '社论', 'educator': '教育者',
+    'eerie': '怪异的', 'efface': '擦掉', 'effectiveness': '有效性', 'effectual': '有效的', 'effervescent': '冒泡的',
+    'efficacy': '功效', 'effluent': '废水', 'effort': '努力', 'effortless': '不费力的', 'eggplant': '茄子',
+    'ego': '自我', 'egotism': '自我中心', 'egress': '出口', 'eiderdown': '鸭绒被', 'eighteen': '十八',
+    'eighth': '第八', 'eighty': '八十', 'either': '要么', 'eject': '弹出', 'elaborate': '精心制作的',
+    'elapse': '流逝', 'elbow': '肘', 'elder': '年长的', 'eldest': '最年长的', 'electoral': '选举的',
+    'electorate': '选民', 'electrician': '电工', 'electricity': '电', 'electrify': '使电气化', 'electrifying': '令人激动的',
+    'electrocute': '电死', 'electrolysis': '电解', 'electrolyte': '电解质',
+    'electronics': '电子学', 'elegance': '优雅', 'elemental': '基本的', 'elementary': '基本的', 'elephant': '大象',
+    'elevate': '提升', 'elevation': '海拔', 'elevator': '电梯', 'eleventh': '第十一', 'elf': '精灵',
+    'elicit': '引出', 'eligibility': '资格', 'eligible': '合格的', 'elimination': '消除', 'elite': '精英',
+    'elitism': '精英主义', 'elk': '麋鹿', 'elliptical': '椭圆的', 'elm': '榆树', 'elongate': '拉长',
+    'eloquent': '雄辩的', 'elsewhere': '别处', 'elucidate': '阐明', 'elude': '逃避', 'elusive': '难以捉摸的',
+    'emaciated': '消瘦的', 'emanate': '发出', 'emancipate': '解放', 'embalm': '防腐', 'embankment': '堤岸',
+    'embargo': '禁运', 'embark': '登船', 'embarrass': '使尴尬', 'embarrassing': '令人尴尬的', 'embarrassment': '尴尬',
+    'embassy': '大使馆', 'embed': '嵌入', 'embellish': '装饰', 'ember': '余烬', 'emblem': '徽章',
+    'embodiment': '化身', 'embody': '体现', 'emboss': '浮雕', 'embrace': '拥抱', 'embroider': '刺绣',
+    'embroidery': '刺绣', 'embryo': '胚胎', 'emerald': '祖母绿', 'emerge': '出现', 'emergence': '出现',
+    'emigrant': '移民', 'emigrate': '移民', 'emigration': '移民', 'eminence': '卓越', 'eminent': '杰出的',
+    'emir': '酋长', 'emissary': '使者', 'emotion': '情感', 'emotional': '情绪的', 'emotive': '情感的',
+    'empathy': '同理心', 'emperor': '皇帝', 'emphatic': '强调的', 'empirical': '经验的', 'employ': '雇佣',
+    'employee': '员工', 'employer': '雇主', 'employment': '就业', 'emporium': '商场', 'empower': '授权',
+    'empress': '女皇', 'emptiness': '空虚', 'emulate': '模仿', 'emulsion': '乳剂',
+    'arbitrage': '套利', 'auditor': '审计师', 'bankrupt': '破产的', 'barter': '以物易物', 'bidder': '投标人',
+    'bond': '债券', 'bookkeeping': '簿记', 'bourse': '股票交易所', 'brand': '品牌', 'breakeven': '盈亏平衡',
+    'brokerage': '经纪公司', 'budgetary': '预算的', 'buyout': '收购', 'conglomerate': '企业集团',
+    'consolidation': '合并', 'consumer': '消费者', 'counterparty': '交易对手', 'credit': '信贷',
+    'deflation': '通货紧缩', 'demographics': '人口统计', 'deregulation': '放松管制',
+    'downturn': '衰退', 'embezzlement': '贪污', 'endorse': '背书', 'entrepreneur': '企业家', 'equity': '股权',
+    'escrow': '托管', 'excise': '消费税', 'exemption': '豁免', 'expenditure': '支出', 'export': '出口',
+    'fiduciary': '信托的', 'fiscal': '财政的', 'foreclosure': '止赎', 'franchise': '特许经营权',
+    'futures': '期货', 'goodwill': '商誉', 'hedge': '对冲', 'holding': '持股',
+    'hyperinflation': '恶性通货膨胀', 'import': '进口', 'incentive': '激励', 'index': '指数',
+    'infrastructure': '基础设施', 'insolvent': '资不抵债的', 'installment': '分期付款',
+    'inventory': '库存', 'investor': '投资者', 'invoice': '发票',
+    'ledger': '分类账', 'liability': '负债', 'lien': '留置权', 'liquidate': '清算',
+    'liquidity': '流动性', 'litigation': '诉讼', 'logistics': '物流', 'lucrative': '有利可图的', 'margin': '利润',
+    'maturity': '到期', 'merger': '合并', 'monetary': '货币的', 'monopoly': '垄断',
+    'municipal': '市政的', 'negotiable': '可协商的', 'net': '净的',
+    'oligopoly': '寡头垄断', 'operating': '经营的', 'option': '期权', 'outlay': '支出',
+    'outperform': '跑赢', 'outsource': '外包', 'overdraft': '透支', 'overhead': '间接费用', 'oversee': '监督',
+    'overstock': '库存过剩', 'partnership': '合伙', 'payroll': '工资单',
+    'pension': '养老金', 'portfolio': '投资组合', 'premium': '溢价', 'principal': '本金',
+    'privatization': '私有化', 'procurement': '采购', 'profitability': '盈利能力', 'proprietary': '专有的',
+    'prospectus': '招股说明书', 'proxy': '代理', 'purchasing': '采购', 'quota': '配额',
+    'quotation': '报价', 'rating': '评级', 'realty': '房地产', 'rebate': '回扣',
+    'receivership': '接管', 'recession': '衰退', 'reconciliation': '对账', 'refinance': '再融资',
+    'reform': '改革', 'refund': '退款', 'regulation': '监管', 'reimbursement': '报销',
+    'reorganization': '重组', 'repayment': '还款', 'reserve': '储备', 'resolution': '决议',
+    'restructuring': '重组', 'retail': '零售', 'retained': '留存', 'revenue': '收入',
+    'royalty': '版税', 'savings': '储蓄', 'securities': '证券', 'shareholder': '股东',
+    'solvent': '有偿付能力的', 'speculation': '投机', 'spreadsheet': '电子表格',
+    'stock': '股票', 'stockholder': '股东', 'subordinate': '下属的', 'subprime': '次级的',
+    'subsidiary': '子公司', 'subsidy': '补贴', 'supply': '供应',
+    'surcharge': '附加费', 'surety': '保证人', 'swap': '互换', 'syndicate': '辛迪加',
+    'takeover': '收购', 'tariff': '关税', 'taxation': '税收', 'tender': '投标',
+    'toll': '通行费', 'trade': '贸易', 'transaction': '交易', 'treasury': '财政部',
+    'turnover': '营业额', 'underwrite': '承销', 'unemployed': '失业的', 'valuation': '估值',
+    'vendor': '供应商', 'venture': '风险投资', 'volatility': '波动性', 'warranty': '保修',
+    'wholesale': '批发', 'withholding': '预扣', 'write-off': '注销',
+    'acquittal': '无罪释放', 'adjudicate': '裁决', 'appeal': '上诉',
+    'arbitration': '仲裁', 'arraignment': '传讯', 'bailiff': '法警',
+    'commutation': '减刑', 'confiscation': '没收', 'contempt': '藐视法庭',
+    'contract': '合同', 'conviction': '定罪', 'corroborate': '确证',
+    'criminal': '刑事的', 'cross-examine': '盘问', 'damages': '损害赔偿',
+    'defamation': '诽谤', 'dismissal': '驳回', 'docket': '备审案件目录',
+    'enact': '制定', 'enjoin': '禁止', 'eviction': '驱逐',
+    'executor': '执行人', 'exempt': '豁免的', 'extradition': '引渡', 'felony': '重罪',
+    'forensic': '法医的', 'fraud': '欺诈', 'garnish': '扣押',
+    'guardian': '监护人', 'hearing': '听证会', 'heir': '继承人',
+    'immunity': '豁免', 'indict': '起诉', 'indictment': '起诉书',
+    'injunction': '禁令', 'interrogation': '讯问', 'intestate': '无遗嘱的',
+    'judicial': '司法的', 'jurisdiction': '管辖权', 'jurisprudence': '法理学',
+    'jury': '陪审团', 'lawsuit': '诉讼', 'legislation': '立法',
+    'legislature': '立法机关', 'liable': '有责任的', 'libel': '诽谤',
+    'litigant': '诉讼当事人', 'litigate': '诉讼', 'magistrate': '地方法官',
+    'malpractice': '渎职', 'mandamus': '执行令', 'mediation': '调解',
+    'misdemeanor': '轻罪', 'mistrial': '无效审判', 'motion': '动议',
+    'negligence': '过失', 'oath': '宣誓', 'objection': '反对',
+    'ordinance': '条例', 'paralegal': '律师助理', 'parole': '假释',
+    'patent': '专利', 'perjury': '伪证', 'petition': '请愿',
+    'plaintiff': '原告', 'plea': '答辩', 'precedent': '先例',
+    'probate': '遗嘱认证', 'probation': '缓刑', 'prosecutor': '检察官',
+    'ratify': '批准', 'rebuttal': '反驳', 'recess': '休庭',
+    'recidivism': '累犯', 'remedy': '补救', 'repeal': '废除',
+    'restitution': '归还', 'restraining': '限制令', 'retainer': '保留费',
+    'ruling': '裁决', 'sanction': '制裁', 'sentence': '判决',
+    'settlement': '和解', 'slander': '口头诽谤', 'statute': '法规',
+    'subpoena': '传票', 'suit': '诉讼', 'summons': '传票', 'tort': '侵权',
+    'trademark': '商标', 'treaty': '条约', 'trial': '审判', 'tribunal': '法庭',
+    'testament': '遗嘱', 'unconstitutional': '违宪的', 'usury': '高利贷',
+    'verdict': '裁决', 'waive': '放弃', 'warrant': '逮捕令', 'witness': '证人',
+    'writ': '令状', 'federal': '联邦的', 'gross': '总的', 'fund': '基金',
+    'interest': '利息', 'mutual': '相互的', 'penalty': '罚款',
+    'statutory': '法定的', 'salary': '薪水', 
+    'wage': '工资',
+    'inch': '英寸', 'foot': '英尺', 'yard': '码', 'mile': '英里',
+    'gram': '克', 'kilogram': '千克', 'pound': '磅', 'ounce': '盎司',
+    'liter': '升', 'gallon': '加仑', 'quart': '夸脱', 'pint': '品脱',
+    'celsius': '摄氏度', 'fahrenheit': '华氏度', 'kelvin': '开尔文',
+    'integer': '整数', 'decimal': '十进制', 'fraction': '分数',
+    'numerator': '分子', 'denominator': '分母',
+    'radius': '半径', 'diameter': '直径', 'circumference': '圆周',
+    'perimeter': '周长', 'area': '面积', 'volume': '体积',
+    'triangle': '三角形', 'rectangle': '长方形', 'square': '正方形',
+    'circle': '圆', 'oval': '椭圆形', 'pentagon': '五边形',
+    'hexagon': '六边形', 'octagon': '八边形',
+    'algebra': '代数', 'geometry': '几何', 'trigonometry': '三角学',
+    'calculus': '微积分', 'statistics': '统计学',
+    'addition': '加法', 'subtraction': '减法', 'multiplication': '乘法',
+    'division': '除法', 'equation': '方程', 'inequality': '不等式',
+    'function': '函数', 'derivative': '导数', 'integral': '积分',
+    'prime': '质数', 'composite': '合数', 'factor': '因子',
+    'multiple': '倍数', 'sum': '和', 'difference': '差',
+    'product': '积', 'quotient': '商', 'remainder': '余数',
+    'appetizer': '开胃菜', 'entree': '主菜', 'cuisine': '烹饪',
+    'ingredient': '成分', 'spice': '香料', 'herb': '香草',
+    'breakfast': '早餐', 'lunch': '午餐', 'dinner': '晚餐', 'supper': '晚饭',
+    'snack': '零食', 'meal': '餐', 'feast': '盛宴', 'banquet': '宴会',
+    'bake': '烤', 'boil': '煮', 'fry': '炸', 'steam': '蒸',
+    'roast': '烤', 'grill': '烧烤', 'toast': '吐司',
+    'appointment': '约会', 'planner': '计划表', 'agenda': '议程',
+    'parent': '父母', 'grandparent': '祖父母', 'sibling': '兄弟姐妹',
+    'spouse': '配偶', 'husband': '丈夫', 'wife': '妻子',
+    'fiancé': '未婚夫', 'fiancée': '未婚妻', 'widow': '寡妇', 'widower': '鳏夫',
+    'orphan': '孤儿', 'ancestor': '祖先', 'descendant': '后代',
+    'north': '北', 'south': '南', 'east': '东', 'west': '西',
+    'northeast': '东北', 'northwest': '西北', 'southeast': '东南', 'southwest': '西南',
+    'northern': '北方的', 'southern': '南方的', 'eastern': '东方的', 'western': '西方的',
+    'generation': '代', 'lineage': '血统',
+    'action': '行动', 'active': '活跃的', 'activity': '活动',
+    'allowance': '津贴', 'arrival': '到达', 'assistant': '助手',
+    'attractive': '有吸引力的', 'belief': '信念', 'breath': '呼吸',
+    'builder': '建设者', 'capable': '有能力的', 'central': '中央的',
+    'collection': '收藏', 'competitive': '有竞争力的', 'completion': '完成',
+    'confident': '自信的', 'connection': '连接', 'constructive': '建设性的',
+    'consultant': '顾问', 'consumer': '消费者', 'container': '容器',
+    'contribution': '贡献', 'creation': '创造', 'creative': '有创造力的',
+    'credible': '可信的', 'cultural': '文化的', 'decorative': '装饰性的',
+    'defensive': '防御的', 'definite': '明确的', 'delivery': '递送',
+    'dependence': '依赖', 'dependent': '依赖的', 'description': '描述',
+    'descriptive': '描述性的', 'designer': '设计师', 'developer': '开发者',
+    'development': '发展', 'directional': '方向的', 'discovery': '发现',
+    'discussion': '讨论', 'distribution': '分配', 'distributor': '分销商',
+    'divider': '分隔物', 'division': '部门', 'educator': '教育者',
+    'election': '选举', 'employer': '雇主', 'employee': '员工',
+    'employment': '就业', 'encouragement': '鼓励', 'enjoyment': '享受',
+    'equipment': '设备', 'examination': '考试', 'excitement': '兴奋',
+    'existence': '存在', 'expansion': '扩张', 'expectation': '期望',
+    'explanation': '解释', 'exploration': '探索', 'exploitation': '利用',
+    'exportation': '出口', 'expression': '表达', 'extension': '延伸',
+    'extraction': '提取', 'failure': '失败', 'formation': '形成',
+    'foundation': '基础', 'freedom': '自由', 'governance': '治理',
+    'government': '政府', 'governor': '州长', 'graduation': '毕业',
+    'guidance': '指导', 'helper': '帮手', 'helpful': '有帮助的',
+    'imagination': '想象力', 'imaginary': '想象的', 'importation': '进口',
+    'impression': '印象', 'impressive': '令人印象深刻的',
+    'improvement': '改进', 'inclusion': '包含', 'inclusive': '包容的',
+    'indication': '指示', 'indicator': '指标', 'information': '信息',
+    'informative': '信息丰富的', 'inhabitant': '居民', 'inspection': '检查',
+    'inspector': '检查员', 'inspiration': '灵感', 'inspiring': '鼓舞人心的',
+    'instruction': '指示', 'instructor': '教练', 'insurance': '保险',
+    'intention': '意图', 'invention': '发明', 'inventor': '发明家',
+    'investigation': '调查', 'investigator': '调查员', 'investment': '投资',
+    'investor': '投资者', 'invitation': '邀请', 'involvement': '参与',
+    'isolation': '隔离', 'judgment': '判断', 'leadership': '领导力',
+    'limitation': '限制', 'location': '地点', 'management': '管理',
+    'manager': '经理', 'manufacturer': '制造商', 'measurement': '测量',
+    'mixture': '混合物', 'modification': '修改', 'motivation': '动力',
+    'movement': '运动', 'narrative': '叙述', 'navigator': '导航员',
+    'negotiation': '谈判', 'negotiator': '谈判者', 'observation': '观察',
+    'observer': '观察者', 'obtainable': '可获得的', 'occupation': '职业',
+    'occupational': '职业的', 'operation': '操作', 'operator': '操作员',
+    'opponent': '对手', 'opposition': '反对', 'option': '选项',
+    'optional': '可选的', 'organization': '组织', 'organizer': '组织者',
+    'payment': '付款', 'performer': '表演者', 'performance': '表演',
+    'permission': '允许', 'persistence': '坚持', 'persistent': '坚持的',
+    'pleasant': '令人愉快的', 'pleasure': '愉快', 'pollution': '污染',
+    'population': '人口', 'populous': '人口稠密的', 'possession': '财产',
+    'possesive': '拥有的', 'practical': '实际的', 'practice': '练习',
+    'preceding': '在前的', 'prediction': '预测', 'preference': '偏好',
+    'preparation': '准备', 'presentation': '演示', 'preservation': '保存',
+    'prevention': '预防', 'preventive': '预防的', 'printing': '打印',
+    'printable': '可打印的', 'procedure': '程序', 'proceeding': '进行',
+    'producer': '生产者', 'production': '生产', 'productive': '有生产力的',
+    'productivity': '生产力', 'profitability': '盈利能力',
+    'profitable': '有利可图的', 'progression': '进展', 'progressive': '进步的',
+    'projection': '投射', 'promising': '有前途的', 'promotion': '推广',
+    'pronunciation': '发音', 'proposal': '提议', 'protection': '保护',
+    'protective': '保护的', 'provision': '供应', 'publication': '出版',
+    'publisher': '出版商', 'pursuit': '追求', 'qualification': '资格',
+    'qualified': '合格的', 'reaction': '反应', 'readable': '可读的',
+    'realistic': '现实的', 'realization': '实现', 'rebellion': '反叛',
+    'rebellious': '反叛的', 'reception': '接待', 'recommendation': '推荐',
+    'recorder': '记录员', 'recording': '录音', 'recovery': '恢复',
+    'reduction': '减少', 'reformer': '改革者', 'reformative': '改革的',
+    'refusal': '拒绝', 'regardful': '尊敬的', 'registration': '注册',
+    'regretful': '后悔的', 'regulation': '规定', 'regulative': '调节的',
+    'rejection': '拒绝', 'relation': '关系', 'relational': '关系的',
+    'relationship': '关系', 'relaxation': '放松', 'relaxing': '放松的',
+    'relief': '缓解', 'relievable': '可缓解的', 'reliance': '依赖',
+    'reliant': '依赖的', 'renewal': '更新', 'renewable': '可再生的',
+    'rental': '租赁', 'renter': '租户', 'repeated': '重复的',
+    'repetition': '重复', 'replacement': '替换', 'reportable': '可报告的',
+    'reporter': '记者', 'representative': '代表', 'requirement': '要求',
+    'rescue': '营救', 'rescuer': '营救者', 'resentful': '愤恨的',
+    'reservation': '预订', 'residence': '住所', 'resident': '居民',
+    'residential': '住宅的', 'resignation': '辞职', 'resistance': '抵抗',
+    'resistant': '抵抗的', 'resolution': '决心', 'resolvable': '可解决的',
+    'resort': '度假胜地', 'respondent': '受访者', 'response': '回应',
+    'responsibility': '责任', 'responsible': '负责的', 'responsive': '响应迅速的',
+    'restoration': '恢复', 'restorative': '恢复的', 'restriction': '限制',
+    'restrictive': '限制性的', 'retention': '保留', 'retirement': '退休',
+    'retreat': '撤退', 'revelation': '启示', 'revision': '修订',
+    'revival': '复兴', 'revolution': '革命', 'rewarding': '有回报的',
+    'ruler': '统治者', 'ruling': '裁决', 'satisfaction': '满意',
+    'satisfactory': '满意的', 'satisfying': '令人满意的', 'saving': '储蓄',
+    'scattered': '分散的', 'scheduler': '调度员', 'selection': '选择',
+    'selective': '选择性的', 'separation': '分离', 'servant': '仆人',
+    'service': '服务', 'settlement': '定居', 'settler': '定居者',
+    'signature': '签名', 'simplification': '简化', 'simplified': '简化的',
+    'soluble': '可溶解的', 'solution': '解决方案', 'solvable': '可解决的',
+    'specialist': '专家', 'specialization': '专业化', 'specialized': '专业的',
+    'specification': '规范', 'specified': '指定的', 'spiritual': '精神的',
+    'striking': '显著的', 'struggling': '挣扎的', 'summarization': '总结',
+    'summary': '摘要', 'summative': '总结性的', 'supplier': '供应商',
+    'supportive': '支持的', 'supposition': '假设', 'survival': '生存',
+    'survivor': '幸存者', 'suspicion': '怀疑', 'suspicious': '可疑的',
+    'sustainable': '可持续的', 'sustenance': '生计', 'sympathetic': '同情的',
+    'sympathize': '同情', 'teaching': '教学', 'tendency': '趋势',
+    'thinker': '思想家', 'thinking': '思考', 'tolerance': '容忍',
+    'tolerant': '容忍的', 'trainer': '训练师', 'training': '训练',
+    'transformation': '转变', 'transformative': '变革性的',
+    'translation': '翻译', 'translator': '翻译者', 'transportation': '运输',
+    'treatment': '待遇', 'trustworthy': '值得信赖的', 'truthful': '诚实的',
+    'unification': '统一', 'unified': '统一的', 'usage': '用法',
+    'valuable': '有价值的', 'valuation': '估值', 'variation': '变化',
+    'variety': '种类', 'various': '各种各样的', 'voter': '选民'
+
+  };
+
+  // ---- Word stemming: reduce inflected forms to base form ----
+  // Handles: plurals, -ed, -ing, -er/-est, -ly, -s, etc.
+  function stem(word) {
+    let w = word.toLowerCase().trim();
+    if (w.length <= 2) return w;
+
+    // Irregular forms
+    const irreg = {
+      'ran': 'run', 'run': 'run', 'runs': 'run', 'running': 'run',
+      'ate': 'eat', 'eats': 'eat', 'eating': 'eat', 'eaten': 'eat',
+      'drank': 'drink', 'drinks': 'drink', 'drinking': 'drink', 'drunk': 'drink',
+      'sang': 'sing', 'sings': 'sing', 'singing': 'sing', 'sung': 'sing',
+      'swam': 'swim', 'swims': 'swim', 'swimming': 'swim', 'swum': 'swim',
+      'began': 'begin', 'begins': 'begin', 'beginning': 'begin', 'begun': 'begin',
+      'broke': 'break', 'breaks': 'break', 'breaking': 'break', 'broken': 'break',
+      'spoke': 'speak', 'speaks': 'speak', 'speaking': 'speak', 'spoken': 'speak',
+      'woke': 'wake', 'wakes': 'wake', 'waking': 'wake', 'woken': 'wake',
+      'wrote': 'write', 'writes': 'write', 'writing': 'write', 'written': 'write',
+      'drove': 'drive', 'drives': 'drive', 'driving': 'drive', 'driven': 'drive',
+      'rode': 'ride', 'rides': 'ride', 'riding': 'ride', 'ridden': 'ride',
+      'froze': 'freeze', 'freezes': 'freeze', 'freezing': 'freeze', 'frozen': 'freeze',
+      'chose': 'choose', 'chooses': 'choose', 'choosing': 'choose', 'chosen': 'choose',
+      'took': 'take', 'takes': 'take', 'taking': 'take', 'taken': 'take',
+      'mistook': 'mistake', 'mistakes': 'mistake', 'mistaking': 'mistake', 'mistaken': 'mistake',
+      'sank': 'sink', 'sinks': 'sink', 'sinking': 'sink', 'sunk': 'sink',
+      'spent': 'spend', 'spends': 'spend', 'spending': 'spend',
+      'sent': 'send', 'sends': 'send', 'sending': 'send',
+      'lent': 'lend', 'lends': 'lend', 'lending': 'lend',
+      'bent': 'bend', 'bends': 'bend', 'bending': 'bend',
+      'built': 'build', 'builds': 'build', 'building': 'build',
+      'meant': 'mean', 'means': 'mean', 'meaning': 'mean',
+      'felt': 'feel', 'feels': 'feel', 'feeling': 'feel',
+      'slept': 'sleep', 'sleeps': 'sleep', 'sleeping': 'sleep',
+      'wept': 'weep', 'weeps': 'weep', 'weeping': 'weep',
+      'kept': 'keep', 'keeps': 'keep', 'keeping': 'keep',
+      'crept': 'creep', 'creeps': 'creep', 'creeping': 'creep',
+      'left': 'leave', 'leaves': 'leave', 'leaving': 'leave',
+      'held': 'hold', 'holds': 'hold', 'holding': 'hold',
+      'sold': 'sell', 'sells': 'sell', 'selling': 'sell',
+      'told': 'tell', 'tells': 'tell', 'telling': 'tell',
+      'fell': 'fall', 'falls': 'fall', 'falling': 'fall', 'fallen': 'fall',
+      'bled': 'bleed', 'bleeds': 'bleed', 'bleeding': 'bleed',
+      'fed': 'feed', 'feeds': 'feed', 'feeding': 'feed',
+      'led': 'lead', 'leads': 'lead', 'leading': 'lead',
+      'met': 'meet', 'meets': 'meet', 'meeting': 'meet',
+      'shot': 'shoot', 'shoots': 'shoot', 'shooting': 'shoot',
+      'fought': 'fight', 'fights': 'fight', 'fighting': 'fight',
+      'brought': 'bring', 'brings': 'bring', 'bringing': 'bring',
+      'thought': 'think', 'thinks': 'think', 'thinking': 'think',
+      'bought': 'buy', 'buys': 'buy', 'buying': 'buy',
+      'caught': 'catch', 'catches': 'catch', 'catching': 'catch',
+      'taught': 'teach', 'teaches': 'teach', 'teaching': 'teach',
+      'sought': 'seek', 'seeks': 'seek', 'seeking': 'seek',
+      'found': 'find', 'finds': 'find', 'finding': 'find',
+      'bound': 'bind', 'binds': 'bind', 'binding': 'bind',
+      'grew': 'grow', 'grows': 'grow', 'growing': 'grow', 'grown': 'grow',
+      'knew': 'know', 'knows': 'know', 'knowing': 'know', 'known': 'know',
+      'threw': 'throw', 'throws': 'throw', 'throwing': 'throw', 'thrown': 'throw',
+      'flew': 'fly', 'flies': 'fly', 'flying': 'fly', 'flown': 'fly',
+      'drew': 'draw', 'draws': 'draw', 'drawing': 'draw', 'drawn': 'draw',
+      'arose': 'arise', 'arises': 'arise', 'arising': 'arise', 'arisen': 'arise',
+      'hid': 'hide', 'hides': 'hide', 'hiding': 'hide', 'hidden': 'hide',
+      'bit': 'bite', 'bites': 'bite', 'biting': 'bite', 'bitten': 'bite',
+      'lit': 'light', 'lights': 'light', 'lighting': 'light', 'lighted': 'light',
+      'hung': 'hang', 'hangs': 'hang', 'hanging': 'hang',
+      'laid': 'lay', 'lays': 'lay', 'laying': 'lay',
+      'paid': 'pay', 'pays': 'pay', 'paying': 'pay',
+      'said': 'say', 'says': 'say', 'saying': 'say',
+      'made': 'make', 'makes': 'make', 'making': 'make',
+      'had': 'have', 'has': 'have', 'having': 'have',
+      'did': 'do', 'does': 'do', 'doing': 'do', 'done': 'do',
+      'went': 'go', 'goes': 'go', 'going': 'go', 'gone': 'go',
+      'saw': 'see', 'sees': 'see', 'seeing': 'see', 'seen': 'see',
+      'gave': 'give', 'gives': 'give', 'giving': 'give', 'given': 'give',
+      'forgave': 'forgive', 'forgives': 'forgive', 'forgiving': 'forgive', 'forgiven': 'forgive',
+      'won': 'win', 'wins': 'win', 'winning': 'win',
+      'lay': 'lie', 'lies': 'lie', 'lying': 'lie', 'lain': 'lie',
+      'lost': 'lose', 'loses': 'lose', 'losing': 'lose',
+      'sat': 'sit', 'sits': 'sit', 'sitting': 'sit',
+      'stood': 'stand', 'stands': 'stand', 'standing': 'stand',
+      'understood': 'understand', 'understands': 'understand', 'understanding': 'understand',
+      'wore': 'wear', 'wears': 'wear', 'wearing': 'wear', 'worn': 'wear',
+      'got': 'get', 'gets': 'get', 'getting': 'get', 'gotten': 'get',
+      'forgot': 'forget', 'forgets': 'forget', 'forgetting': 'forget', 'forgotten': 'forget',
+      'blew': 'blow', 'blows': 'blow', 'blowing': 'blow', 'blown': 'blow',
+      'stole': 'steal', 'steals': 'steal', 'stealing': 'steal', 'stolen': 'steal',
+      'tore': 'tear', 'tears': 'tear', 'tearing': 'tear', 'torn': 'tear',
+      'swore': 'swear', 'swears': 'swear', 'swearing': 'swear', 'sworn': 'swear',
+      'rose': 'rise', 'rises': 'rise', 'rising': 'rise', 'risen': 'rise',
+      'shook': 'shake', 'shakes': 'shake', 'shaking': 'shake', 'shaken': 'shake',
+      'put': 'put', 'puts': 'put', 'putting': 'put',
+      'cut': 'cut', 'cuts': 'cut', 'cutting': 'cut',
+      'set': 'set', 'sets': 'set', 'setting': 'set',
+      'hit': 'hit', 'hits': 'hit', 'hitting': 'hit',
+      'hurt': 'hurt', 'hurts': 'hurt', 'hurting': 'hurt',
+      'let': 'let', 'lets': 'let', 'letting': 'let',
+      'cost': 'cost', 'costs': 'cost', 'costing': 'cost',
+      'spread': 'spread', 'spreads': 'spread', 'spreading': 'spread',
+      'cast': 'cast', 'casts': 'cast', 'casting': 'cast',
+      'quit': 'quit', 'quits': 'quit', 'quitting': 'quit',
+      'bet': 'bet', 'bets': 'bet', 'betting': 'bet',
+      'shut': 'shut', 'shuts': 'shut', 'shutting': 'shut',
+      'broadcast': 'broadcast', 'broadcasts': 'broadcast', 'broadcasting': 'broadcast',
+      'withdrew': 'withdraw', 'withdraws': 'withdraw', 'withdrawing': 'withdraw', 'withdrawn': 'withdraw',
+      'overcame': 'overcome', 'overcomes': 'overcome', 'overcoming': 'overcome',
+      'became': 'become', 'becomes': 'become', 'becoming': 'become', 'become': 'become',
+      'came': 'come', 'comes': 'come', 'coming': 'come', 'come': 'come',
+      'shone': 'shine', 'shines': 'shine', 'shining': 'shine',
+      'hid': 'hide', 'hides': 'hide', 'hidden': 'hide', 'hiding': 'hide',
+      'wound': 'wind', 'winds': 'wind', 'winding': 'wind',
+      'proved': 'prove', 'proves': 'prove', 'proving': 'prove', 'proven': 'prove',
+      'knelt': 'kneel', 'kneels': 'kneel', 'kneeling': 'kneel',
+      'leapt': 'leap', 'leaps': 'leap', 'leaping': 'leap',
+      'woke': 'wake', 'wakes': 'wake', 'waking': 'wake', 'woken': 'wake'
+    };
+
+    // 1) Check irregular forms
+    if (irreg[w]) return irreg[w];
+
+    // 2) Check if it's already in the dict
+    if (DICT[w]) return w;
+
+    // 3) Try known suffix rules (apply in order)
+    //    -ly  adverbs
+    if (w.endsWith('ly') && w.length > 4) {
+      const cand = w.slice(0, -2); // quickly -> quick
+      if (DICT[cand] || irreg[cand]) return cand;
+      const cand2 = w.slice(0, -3); // easily -> easi -> easy (need fix)
+      if (cand2.endsWith('i')) {
+        const cand3 = cand2.slice(0, -1) + 'y'; // easi -> easy
+        if (DICT[cand3]) return cand3;
+      }
+    }
+
+    //    -s, -es, -ies  plurals / 3rd person singular
+    if (w.endsWith('ies') && w.length > 4) {
+      const cand = w.slice(0, -3) + 'y'; // cities -> city
+      if (DICT[cand]) return cand;
+    }
+    if (w.endsWith('ves') && w.length > 4) {
+      const cand = w.slice(0, -3) + 'f'; // wolves -> wolf
+      if (DICT[cand]) return cand;
+      const cand2 = w.slice(0, -3) + 'fe'; // knives -> knife
+      if (DICT[cand2]) return cand2;
+    }
+    if (w.endsWith('ses') && w.length > 3) {
+      const cand = w.slice(0, -2); // buses -> buse (no) / cases -> case
+      if (DICT[cand]) return cand;
+    }
+    if (w.endsWith('xes') && w.length > 3) {
+      const cand = w.slice(0, -2); // boxes -> boxe -> try box
+      const cand2 = w.slice(0, -3) + '';
+      if (DICT[w.slice(0, -2)]) return w.slice(0, -2); // Actually boxes: box + es -> box
+      if (DICT[w.slice(0, -3)]) return w.slice(0, -3);
+    }
+    if (w.endsWith('ches') && w.length > 4) {
+      const cand = w.slice(0, -2); // watches -> watch
+      if (DICT[cand]) return cand;
+    }
+    if (w.endsWith('shes') && w.length > 4) {
+      const cand = w.slice(0, -2); // pushes -> push
+      if (DICT[cand]) return cand;
+    }
+    if (w.endsWith('sses') && w.length > 4) {
+      const cand = w.slice(0, -2); // classes -> class
+      if (DICT[cand]) return cand;
+    }
+    if (w.endsWith('es') && w.length > 4) {
+      const cand = w.slice(0, -1); // goes -> goe (no)
+      // Try removing 'es' entirely
+      const cand2 = w.slice(0, -2);
+      if (DICT[cand2]) return cand2;
+    }
+    if (w.endsWith('s') && !w.endsWith('ss') && w.length > 3) {
+      const cand = w.slice(0, -1);
+      if (DICT[cand]) return cand;
+    }
+
+    //    -ed, -ied, -ing, -ied  past tense / participle
+    if (w.endsWith('ied') && w.length > 4) {
+      const cand = w.slice(0, -3) + 'y'; // carried -> carry
+      if (DICT[cand]) return cand;
+    }
+    if (w.endsWith('ed') && w.length > 3) {
+      const cand = w.slice(0, -1); // loved -> love[d] -> love
+      if (DICT[cand]) return cand;
+      const cand2 = w.slice(0, -2); // walked -> walk
+      if (DICT[cand2]) return cand2;
+      const cand3 = w.slice(0, -3); // stopped -> stopp -> stop (doubled)
+      if (w.length > 4 && w[w.length-4] === w[w.length-3]) {
+        const cand3 = w.slice(0, -2); // stopped -> stop
+        if (DICT[cand3]) return cand3;
+      }
+    }
+
+    //    -ing
+    if (w.endsWith('ying') && w.length > 5) {
+      const cand = w.slice(0, -4) + 'ie'; // dying -> die
+      if (DICT[cand]) return cand;
+    }
+    if (w.endsWith('ing') && w.length > 4) {
+      const cand = w.slice(0, -3); // walking -> walk
+      if (DICT[cand]) return cand;
+      const cand2 = cand + 'e'; // taking -> tak + e -> take
+      if (DICT[cand2]) return cand2;
+      // doubled consonant: running -> runn -> run
+      if (w.length > 5 && w[w.length-4] === w[w.length-5]) {
+        const cand3 = w.slice(0, -4); // running -> runn -> actually run
+        const cand4 = w.slice(0, -3).slice(0, -1); // running -> runn -> run
+        if (DICT[w.slice(0, -4)]) return w.slice(0, -4);
+      }
+    }
+
+    //    -er, -est (comparative / superlative)
+    if (w.endsWith('iest') && w.length > 4) {
+      const cand = w.slice(0, -4) + 'y'; // happiest -> happy
+      if (DICT[cand]) return cand;
+    }
+    if (w.endsWith('est') && w.length > 4) {
+      const cand = w.slice(0, -3); // tallest -> tall
+      if (DICT[cand]) return cand;
+    }
+    if (w.endsWith('ier') && w.length > 4) {
+      const cand = w.slice(0, -3) + 'y'; // happier -> happy
+      if (DICT[cand]) return cand;
+    }
+    if (w.endsWith('er') && w.length > 3) {
+      const cand = w.slice(0, -2); // taller -> tall
+      if (DICT[cand]) return cand;
+      const cand2 = cand + 'e'; // nicer -> nic + e -> nice
+      if (DICT[cand2]) return cand2;
+    }
+
+    //    -ment, -tion, -ness, -able, -al, -ive, -ful (derivational, try stripping)
+    if (w.endsWith('ment') && w.length > 5) {
+      const cand = w.slice(0, -4);
+      if (DICT[cand]) return cand;
+    }
+    if (w.endsWith('tion') && w.length > 5) {
+      const cand = w.slice(0, -4) + 'e'; // creation -> create
+      if (DICT[cand]) return cand;
+      const cand2 = w.slice(0, -3) + 'e'; // education -> educat+e -> educate
+      if (DICT[cand2]) return cand2;
+      const cand3 = w.slice(0, -4); // action -> acti -> act
+      if (DICT[w.slice(0, -4)]) return w.slice(0, -4);
+    }
+    if (w.endsWith('ness') && w.length > 5) {
+      const cand = w.slice(0, -4);
+      if (DICT[cand]) return cand;
+      const cand2 = w.slice(0, -4) + 'y'; // happiness -> happine + ss -> happy
+      if (DICT[cand2]) return cand2;
+    }
+    if (w.endsWith('able') && w.length > 5) {
+      const cand = w.slice(0, -4);
+      if (DICT[cand]) return cand;
+      const cand2 = w.slice(0, -4) + 'e'; // movable -> mov + e -> move
+      if (DICT[cand2]) return cand2;
+    }
+    if (w.endsWith('less') && w.length > 5) {
+      const cand = w.slice(0, -4);
+      if (DICT[cand]) return cand;
+      const cand2 = w.slice(0, -4) + 'e';
+      if (DICT[cand2]) return cand2;
+    }
+    if (w.endsWith('ful') && w.length > 4) {
+      const cand = w.slice(0, -3);
+      if (DICT[cand]) return cand;
+    }
+    if (w.endsWith('ous') && w.length > 4) {
+      const cand = w.slice(0, -3);
+      if (DICT[cand]) return cand;
+      const cand2 = w.slice(0, -3) + 'e';
+      if (DICT[cand2]) return cand2;
+    }
+    if (w.endsWith('al') && w.length > 3) {
+      const cand = w.slice(0, -2);
+      if (DICT[cand]) return cand;
+      const cand2 = w.slice(0, -2) + 'e';
+      if (DICT[cand2]) return cand2;
+    }
+    if (w.endsWith('ive') && w.length > 4) {
+      const cand = w.slice(0, -3);
+      if (DICT[cand]) return cand;
+      const cand2 = w.slice(0, -3) + 'e'; // creative -> creativ + e?
+      if (DICT[cand2]) return cand2;
+      const cand3 = w.slice(0, -3) + 'ion'; // active -> action
+      // no, skip
+    }
+    if (w.endsWith('th') && w.length > 3) {
+      const cand = w.slice(0, -2); // growth -> grow
+      if (DICT[cand]) return cand;
+      const cand2 = w.slice(0, -2) + 'e';
+      if (DICT[cand2]) return cand2;
+    }
+
+    return w; // fallback: return as-is
+  }
+
+  // ---- Levenshtein distance ----
+  function levenshtein(a, b) {
+    const m = a.length, n = b.length;
+    const dp = new Array(m + 1);
+    for (let i = 0; i <= m; i++) {
+      dp[i] = new Uint8Array(n + 1);
+      dp[i][0] = i;
+    }
+    for (let j = 0; j <= n; j++) dp[0][j] = j;
+    for (let i = 1; i <= m; i++) {
+      for (let j = 1; j <= n; j++) {
+        dp[i][j] = a[i-1] === b[j-1]
+          ? dp[i-1][j-1]
+          : 1 + Math.min(dp[i-1][j], dp[i][j-1], dp[i-1][j-1]);
+      }
+    }
+    return dp[m][n];
+  }
+
+  // ---- Fuzzy match: try Levenshtein ≤ 2, then prefix fallback ----
+  function fuzzyMatch(word) {
+    const lower = word.toLowerCase();
+    const keys  = Object.keys(translationCache);
+    if (keys.length === 0) return null;
+
+    // 1) Levenshtein ≤ 2
+    let best = null, bestDist = Infinity;
+    for (const k of keys) {
+      const d = levenshtein(lower, k);
+      if (d <= 2 && d < bestDist) {
+        best = k;
+        bestDist = d;
+      }
+    }
+    if (best) return { key: best, fuzzy: bestDist > 0 };
+
+    // 2) Prefix fallback: first 5 chars
+    if (lower.length >= 5) {
+      const prefix = lower.slice(0, 5).toLowerCase();
+      for (const k of keys) {
+        if (k.length >= 5 && k.slice(0, 5).toLowerCase() === prefix) {
+          return { key: k, fuzzy: true };
+        }
+      }
+    }
+
+    return null;
+  }
+
+  // ---- Translate all unique words: local dict first, MyMemory for unknown ----
+  // Every word that is a variant (plural, -ed, -ing, etc.) is stemmed;
+  // if the stem exists in DICT, we use that; otherwise fall through to MyMemory.
+  async function translateBatch(words) {
+    const unique = [...new Set(words.map(w => w.toLowerCase()))];
+    const results = {};
+
+    // Build a map from original word -> (base word, found-in-dict?)
+    // We want to store results under the *original* word form
+    const remoteWords = [];
+
+    for (const w of unique) {
+      if (DICT[w]) {
+        results[w] = DICT[w];
+      } else {
+        // Try stemming
+        const base = stem(w);
+        if (base !== w && DICT[base]) {
+          results[w] = DICT[base];
+        } else {
+          remoteWords.push(w);
+        }
+      }
+    }
+
+    // For words still unknown (not in dict even after stemming), query MyMemory
+    const CHUNK = 50;
+    for (let i = 0; i < remoteWords.length; i += CHUNK) {
+      const chunk = remoteWords.slice(i, i + CHUNK);
+      const promises = chunk.map(word => {
+        const url = 'https://api.mymemory.translated.net/get?q=' +
+                     encodeURIComponent(word) + '&langpair=en%7Czh&de=linuxq@gmail.com';
+        return fetch(url)
+          .then(r => r.json())
+          .then(data => {
+            if (data && data.responseData && data.responseData.translatedText) {
+              const t = data.responseData.translatedText;
+              if (t.toLowerCase() === word.toLowerCase()) {
+                results[word] = '暂无释义';
+              } else {
+                results[word] = t;
+              }
+            } else {
+              results[word] = '暂无释义';
+            }
+          })
+          .catch(() => { results[word] = '暂无释义'; });
+      });
+      await Promise.all(promises);
+    }
+
+    // Fill any remaining words that weren't found
+    for (const w of unique) {
+      if (!results[w]) results[w] = '暂无释义';
+    }
+
+    return results;
+  }
+
+  // ---- Render article ----
+  function renderArticle(text) {
+    // Tokenize into words and non-words
+    // A word: sequence of letters (including apostrophes/hyphens within)
+    const parts = text.split(/\b/);
+
+    let html = '';
+    const elements = [];
+
+    for (const p of parts) {
+      if (/^[a-zA-ZÀ-ÖØ-öø-ÿ']+$/.test(p) && p.length > 0) {
+        // It's a word (may include apostrophe like "don't")
+        // Strip leading/trailing apostrophes/hyphens for the lookup key
+        const clean = p.replace(/^['-]+|['-]+$/g, '').toLowerCase();
+        const display = p; // keep original casing
+        if (clean.length > 0) {
+          html += `<span class="word" data-word="${clean}">${display}</span>`;
+          if (!wordElementsMap.has(clean)) wordElementsMap.set(clean, []);
+          // We'll store the element reference after insertion
+        } else {
+          html += display;
+        }
+      } else {
+        // Non-word (whitespace, punctuation, etc.)
+        html += p;
+      }
+    }
+
+    // Wrap in paragraphs
+    const paras = html.split(/\n+/).map(p => p.trim()).filter(p => p.length > 0);
+    const finalHtml = paras.map(p => `<p>${p}</p>`).join('');
+    container.innerHTML = `<div class="article-text">${finalHtml}</div>`;
+
+    // Collect word element references
+    wordElementsMap.clear();
+    document.querySelectorAll('.word').forEach(el => {
+      const w = el.dataset.word;
+      if (!wordElementsMap.has(w)) wordElementsMap.set(w, []);
+      wordElementsMap.get(w).push(el);
+    });
+  }
+
+  // ---- Init translation (load article) ----
+  async function loadArticle() {
+    const text = inputEl.value.trim();
+    if (!text) return;
+
+    // Show loading state
+    container.innerHTML = '<div class="empty-state">⏳ 正在翻译文章…</div>';
+
+    // Extract all unique words
+    const words = text.toLowerCase().match(/[a-zA-ZÀ-ÖØ-öø-ÿ']+/g) || [];
+    const uniqueWords = [...new Set(words.map(w => w.replace(/^['-]+|['-]+$/g, '')))].filter(w => w.length > 0);
+
+    // Clear old cache and render first
+    for (const k in translationCache) delete translationCache[k];
+
+    // Render immediately for visual feedback
+    renderArticle(text);
+
+    // Translate and then update cache + word tooltip style
+    const translations = await translateBatch(uniqueWords);
+    Object.assign(translationCache, translations);
+
+    // After translation done, the article is already rendered; user can double-click
+  }
+
+  // ---- Clear ----
+  function clearAll() {
+    inputEl.value = '';
+    container.innerHTML = '<div class="empty-state">粘贴文章后点击"加载文章"</div>';
+    for (const k in translationCache) delete translationCache[k];
+    wordElementsMap.clear();
+    hidePopup();
+  }
+
+  // ---- Popup ----
+  function showPopup(word, meaning, fuzzyInfo) {
+    popupWord.textContent = fuzzyInfo ? word : word;
+    popupMean.textContent = meaning || '暂无释义';
+    popupFuzzy.textContent = fuzzyInfo || '';
+    popup.style.display = 'block';
+  }
+
+  function hidePopup() {
+    popup.style.display = 'none';
+    popupWord.textContent = '';
+    popupMean.textContent = '';
+    popupFuzzy.textContent = '';
+  }
+
+  function positionPopup(x, y) {
+    const pw = popup.offsetWidth;
+    const ph = popup.offsetHeight;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+
+    let left = x + 10;
+    let top  = y + 10;
+
+    if (left + pw > vw - 10) left = x - pw - 10;
+    if (top + ph > vh - 10)  top = y - ph - 10;
+    if (left < 10) left = 10;
+    if (top < 10) top = 10;
+
+    popup.style.left = left + 'px';
+    popup.style.top  = top + 'px';
+  }
+
+    // ---- Click handler: show meaning on word; close popup elsewhere ----
+  document.addEventListener('click', function(e) {
+    const wordEl = e.target.closest('.word');
+    if (wordEl) {
+      const word = wordEl.dataset.word;
+      if (word) {
+        showWordMeaning(word, e.clientX, e.clientY);
+      }
+    } else if (popup.style.display === 'block' && !popup.contains(e.target)) {
+      hidePopup();
+    }
+  });
+
+  // ---- Show word meaning (used by click and hover) ----
+  function showWordMeaning(word, x, y) {
+    let meaning = translationCache[word];
+    if (!meaning) {
+      const base = stem(word);
+      if (base !== word && translationCache[base]) {
+        meaning = translationCache[base];
+        translationCache[word] = meaning;
+      }
+    }
+
+    if (!meaning) {
+      const match = fuzzyMatch(word);
+      if (match) {
+        meaning = translationCache[match.key];
+        if (match.fuzzy) {
+          showPopup(word, meaning, '可能匹配: ' + match.key);
+        } else {
+          showPopup(word, meaning, '');
+        }
+      } else {
+        showPopup(word, '暂无释义', '');
+      }
+    } else {
+      showPopup(word, meaning, '');
+    }
+
+    positionPopup(x, y);
+  }
+
+  
+  // ---- Hover timer: show popup after holding mouse over word for 600ms ----
+  let hoverTimer = null;
+  let hoveredWord = null;
+
+  document.addEventListener('mouseover', function(e) {
+    const wordEl = e.target.closest('.word');
+    if (!wordEl) return;
+    
+    const word = wordEl.dataset.word;
+    if (!word) return;
+    if (hoveredWord === word) return; // already hovering this word
+    
+    hoveredWord = word;
+    
+    // Clear any existing timer
+    if (hoverTimer) clearTimeout(hoverTimer);
+    
+    hoverTimer = setTimeout(function() {
+      const rect = wordEl.getBoundingClientRect();
+      showWordMeaning(word, rect.left + rect.width / 2, rect.top);
+    }, 600);
+  });
+
+  document.addEventListener('mouseout', function(e) {
+    const wordEl = e.target.closest('.word');
+    if (!wordEl) return;
+    
+    if (hoverTimer) {
+      clearTimeout(hoverTimer);
+      hoverTimer = null;
+    }
+    hoveredWord = null;
+    
+    // Close popup if mouse leaves word and isn't going to popup or another word
+    if (popup.style.display === 'block') {
+      const rel = e.relatedTarget;
+      if (!rel || (!rel.closest || (!rel.closest('.word') && !rel.closest('#floatPopup')))) {
+        // Don't hide immediately - give user time to move to popup
+        setTimeout(function() {
+          if (popup.style.display === 'block' && !popup.matches(':hover') && !document.querySelector('.word:hover')) {
+            hidePopup();
+          }
+        }, 300);
+      }
+    }
+  });
+
+
+  // ---- Window resize: reposition popup ----
+  window.addEventListener('resize', function() {
+    if (popup.style.display === 'block') {
+      popup.style.display = 'none';
+    }
+  });
+
+  // ---- Button handlers ----
+  loadBtn.addEventListener('click', loadArticle);
+  clearBtn.addEventListener('click', clearAll);
+
+  // ---- Ctrl+Enter in textarea to load ----
+  inputEl.addEventListener('keydown', function(e) {
+    if (e.ctrlKey && e.key === 'Enter') {
+      e.preventDefault();
+      loadBtn.click();
+    }
+  });
+
+})();
+</script>
+
+</body>
+</html>
